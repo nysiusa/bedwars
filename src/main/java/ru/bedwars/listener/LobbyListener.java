@@ -11,26 +11,35 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.game.GameManager;
+import ru.bedwars.hologram.HologramManager;
 import ru.bedwars.scoreboard.ScoreboardManager;
+import ru.bedwars.stats.StatsManager;
 
 public class LobbyListener implements Listener {
     private final ArenaManager arenaManager;
     private final ScoreboardManager scoreboardManager;
+    private final StatsManager statsManager;
+    private final HologramManager hologramManager;
 
-    public LobbyListener(ArenaManager arenaManager, ScoreboardManager scoreboardManager) {
+    public LobbyListener(ArenaManager arenaManager, ScoreboardManager scoreboardManager,
+                         StatsManager statsManager, HologramManager hologramManager) {
         this.arenaManager = arenaManager;
         this.scoreboardManager = scoreboardManager;
+        this.statsManager = statsManager;
+        this.hologramManager = hologramManager;
     }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+        statsManager.updateName(player.getUniqueId(), player.getName());
         Location lobbySpawn = ArenaManager.getLobbySpawnLocation();
         if (lobbySpawn != null) {
             GameManager.safeTeleport(player, lobbySpawn);
         }
         giveLobbyItems(player);
         scoreboardManager.update(player);
+        hologramManager.refresh();
     }
 
     @EventHandler

@@ -13,6 +13,7 @@ import ru.bedwars.arena.ArenaState;
 import ru.bedwars.game.GameManager;
 import ru.bedwars.gui.ArenaSelectorMenu;
 import ru.bedwars.gui.TeamSelectorMenu;
+import ru.bedwars.hologram.HologramManager;
 import ru.bedwars.listener.ChatListener;
 import ru.bedwars.listener.GameListener;
 import ru.bedwars.listener.LobbyListener;
@@ -26,6 +27,7 @@ public class BedWarsPlugin extends JavaPlugin {
     private ArenaManager arenaManager;
     private StatsManager statsManager;
     private ScoreboardManager scoreboardManager;
+    private HologramManager hologramManager;
     private GameManager gameManager;
     private NpcManager npcManager;
 
@@ -34,7 +36,8 @@ public class BedWarsPlugin extends JavaPlugin {
         this.arenaManager = new ArenaManager();
         this.statsManager = new StatsManager(this);
         this.scoreboardManager = new ScoreboardManager(arenaManager, statsManager);
-        this.gameManager = new GameManager(this, arenaManager, statsManager, scoreboardManager);
+        this.hologramManager = new HologramManager(this, statsManager);
+        this.gameManager = new GameManager(this, arenaManager, statsManager, scoreboardManager, hologramManager);
         this.npcManager = new NpcManager(arenaManager);
 
         World lobby = Bukkit.getWorlds().get(0);
@@ -43,12 +46,14 @@ public class BedWarsPlugin extends JavaPlugin {
         }
 
         getServer().getPluginManager().registerEvents(new MenuListener(arenaManager, gameManager), this);
-        getServer().getPluginManager().registerEvents(new LobbyListener(arenaManager, scoreboardManager), this);
+        getServer().getPluginManager().registerEvents(new LobbyListener(arenaManager, scoreboardManager, statsManager, hologramManager), this);
         getServer().getPluginManager().registerEvents(new GameListener(arenaManager, gameManager), this);
         getServer().getPluginManager().registerEvents(new ChatListener(arenaManager), this);
         getServer().getPluginManager().registerEvents(npcManager, this);
+        getServer().getPluginManager().registerEvents(hologramManager, this);
         getServer().getPluginManager().registerEvents(new ExploitGuardListener(), this);
 
+        hologramManager.init();
         scoreboardManager.updateAll();
         getLogger().info("BedWars plugin enabled! Loaded " + arenaManager.getArenas().size() + " arenas.");
     }
@@ -62,8 +67,11 @@ public class BedWarsPlugin extends JavaPlugin {
                 arena.cancelTask();
             }
         }
+        if (hologramManager != null) {
+            hologramManager.clearManagedStands();
+        }
         if (statsManager != null) {
-            statsManager.save();
+            statsManager.close();
         }
         getLogger().info("BedWars plugin disabled.");
     }
@@ -148,7 +156,13 @@ public class BedWarsPlugin extends JavaPlugin {
                     return true;
                 }
             }
-            player.sendMessage("§dBedWars §7— команды: §f/bw menu§7, §f/bw team§7, §f/bw pos§7, §f/bw start§7, §f/bw npc <shop|upgrade>§7, §f/bw leave");
+            if (args[0].equalsIgnoreCase("cleanstands")) {
+                int removed = hologramManager.cleanUnmanagedStands(player.getWorld());
+                hologramManager.refresh();
+                player.sendMessage("§aУдалено старых стендов: §e" + removed);
+                return true;
+            }
+            player.sendMessage("§dBedWars §7— команды: §f/bw menu§7, §f/bw team§7, §f/bw pos§7, §f/bw start§7, §f/bw npc <shop|upgrade>§7, §f/bw cleanstands§7, §f/bw leave");
             return true;
         }
         return false;

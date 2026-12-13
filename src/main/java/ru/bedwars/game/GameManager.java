@@ -19,6 +19,7 @@ import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
+import ru.bedwars.hologram.HologramManager;
 import ru.bedwars.listener.LobbyListener;
 import ru.bedwars.scoreboard.ScoreboardManager;
 import ru.bedwars.stats.PlayerStats;
@@ -40,12 +41,15 @@ public class GameManager {
     private final ArenaManager arenaManager;
     private final StatsManager statsManager;
     private final ScoreboardManager scoreboardManager;
+    private final HologramManager hologramManager;
 
-    public GameManager(Plugin plugin, ArenaManager arenaManager, StatsManager statsManager, ScoreboardManager scoreboardManager) {
+    public GameManager(Plugin plugin, ArenaManager arenaManager, StatsManager statsManager,
+                       ScoreboardManager scoreboardManager, HologramManager hologramManager) {
         this.plugin = plugin;
         this.arenaManager = arenaManager;
         this.statsManager = statsManager;
         this.scoreboardManager = scoreboardManager;
+        this.hologramManager = hologramManager;
     }
 
     public void checkStartCountdown(Arena arena) {
@@ -554,6 +558,7 @@ public class GameManager {
         for (Player p : returned) {
             scoreboardManager.update(p);
         }
+        hologramManager.refresh();
     }
 
     public void updateScoreboard(Player player) {

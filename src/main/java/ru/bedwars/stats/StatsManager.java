@@ -5,10 +5,19 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
 
 import java.io.File;
-import java.io.IOException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.ToIntFunction;
 
 public class StatsManager {
     public static final int COINS_KILL = 15;
@@ -18,66 +27,197 @@ public class StatsManager {
     public static final int COINS_LOSS = -10;
 
     private final Plugin plugin;
-    private final File file;
+    private final File dbFile;
     private final Map<UUID, PlayerStats> statsMap = new ConcurrentHashMap<>();
+    private Connection connection;
 
     public StatsManager(Plugin plugin) {
         this.plugin = plugin;
-        this.file = new File(plugin.getDataFolder(), "stats.yml");
-        load();
+        if (!plugin.getDataFolder().exists()) {
+            plugin.getDataFolder().mkdirs();
+        }
+        this.dbFile = new File(plugin.getDataFolder(), "bedwars.db");
+        initDatabase();
+        migrateLegacyYamlIfPresent();
+        loadAll();
+    }
+
+    private void initDatabase() {
+        try {
+            Class.forName("org.sqlite.JDBC");
+            this.connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
+            try (Statement st = connection.createStatement()) {
+                st.executeUpdate(
+                        "CREATE TABLE IF NOT EXISTS player_stats (" +
+                                "uuid TEXT PRIMARY KEY," +
+                                "name TEXT NOT NULL," +
+                                "coins INTEGER NOT NULL DEFAULT 0," +
+                                "wins INTEGER NOT NULL DEFAULT 0," +
+                                "kills INTEGER NOT NULL DEFAULT 0," +
+                                "deaths INTEGER NOT NULL DEFAULT 0," +
+                                "games INTEGER NOT NULL DEFAULT 0," +
+                                "beds_broken INTEGER NOT NULL DEFAULT 0" +
+                                ")"
+                );
+            }
+        } catch (Exception e) {
+            plugin.getLogger().severe("Failed to initialize SQLite database: " + e.getMessage());
+        }
+    }
+
+    private void migrateLegacyYamlIfPresent() {
+        File legacyYaml = new File(plugin.getDataFolder(), "stats.yml");
+        if (!legacyYaml.exists()) {
+            return;
+        }
+        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(legacyYaml);
+        ConfigurationSection players = cfg.getConfigurationSection("players");
+        if (players != null) {
+            for (String key : players.getKeys(false)) {
+                try {
+                    UUID uuid = UUID.fromString(key);
+                    ConfigurationSection sec = players.getConfigurationSection(key);
+                    if (sec != null) {
+                        statsMap.put(uuid, new PlayerStats(
+                                sec.getString("name", "Player"),
+                                sec.getInt("coins", 0),
+                                sec.getInt("wins", 0),
+                                sec.getInt("kills", 0),
+                                sec.getInt("deaths", 0),
+                                sec.getInt("games", 0),
+                                sec.getInt("bedsBroken", 0)
+                        ));
+                    }
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            save();
+        }
+        legacyYaml.renameTo(new File(plugin.getDataFolder(), "stats.yml.migrated"));
+    }
+
+    private void loadAll() {
+        if (connection == null) {
+            return;
+        }
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT uuid, name, coins, wins, kills, deaths, games, beds_broken FROM player_stats")) {
+            while (rs.next()) {
+                try {
+                    UUID uuid = UUID.fromString(rs.getString("uuid"));
+                    statsMap.put(uuid, new PlayerStats(
+                            rs.getString("name"),
+                            rs.getInt("coins"),
+                            rs.getInt("wins"),
+                            rs.getInt("kills"),
+                            rs.getInt("deaths"),
+                            rs.getInt("games"),
+                            rs.getInt("beds_broken")
+                    ));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to load stats from SQLite: " + e.getMessage());
+        }
     }
 
     public PlayerStats get(UUID uuid) {
         return statsMap.computeIfAbsent(uuid, k -> new PlayerStats());
     }
 
-    public void load() {
-        if (!file.exists()) {
+    public void updateName(UUID uuid, String name) {
+        PlayerStats stats = get(uuid);
+        stats.setName(name);
+        savePlayer(uuid);
+    }
+
+    public void savePlayer(UUID uuid) {
+        if (connection == null) {
             return;
         }
-        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
-        ConfigurationSection players = cfg.getConfigurationSection("players");
-        if (players == null) {
+        PlayerStats s = statsMap.get(uuid);
+        if (s == null) {
             return;
         }
-        for (String key : players.getKeys(false)) {
-            try {
-                UUID uuid = UUID.fromString(key);
-                ConfigurationSection sec = players.getConfigurationSection(key);
-                if (sec != null) {
-                    statsMap.put(uuid, new PlayerStats(
-                            sec.getInt("coins", 0),
-                            sec.getInt("wins", 0),
-                            sec.getInt("kills", 0),
-                            sec.getInt("deaths", 0),
-                            sec.getInt("games", 0),
-                            sec.getInt("bedsBroken", 0)
-                    ));
-                }
-            } catch (IllegalArgumentException ignored) {
-            }
+        String sql = "INSERT OR REPLACE INTO player_stats (uuid, name, coins, wins, kills, deaths, games, beds_broken) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setString(1, uuid.toString());
+            ps.setString(2, s.getName());
+            ps.setInt(3, s.getCoins());
+            ps.setInt(4, s.getWins());
+            ps.setInt(5, s.getKills());
+            ps.setInt(6, s.getDeaths());
+            ps.setInt(7, s.getGames());
+            ps.setInt(8, s.getBedsBroken());
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to save player stats: " + e.getMessage());
         }
     }
 
     public void save() {
-        if (!plugin.getDataFolder().exists()) {
-            plugin.getDataFolder().mkdirs();
+        if (connection == null) {
+            return;
         }
-        YamlConfiguration cfg = new YamlConfiguration();
-        for (Map.Entry<UUID, PlayerStats> entry : statsMap.entrySet()) {
-            String base = "players." + entry.getKey().toString();
-            PlayerStats s = entry.getValue();
-            cfg.set(base + ".coins", s.getCoins());
-            cfg.set(base + ".wins", s.getWins());
-            cfg.set(base + ".kills", s.getKills());
-            cfg.set(base + ".deaths", s.getDeaths());
-            cfg.set(base + ".games", s.getGames());
-            cfg.set(base + ".bedsBroken", s.getBedsBroken());
-        }
+        String sql = "INSERT OR REPLACE INTO player_stats (uuid, name, coins, wins, kills, deaths, games, beds_broken) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
         try {
-            cfg.save(file);
-        } catch (IOException e) {
-            plugin.getLogger().warning("Failed to save stats.yml: " + e.getMessage());
+            connection.setAutoCommit(false);
+            try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                for (Map.Entry<UUID, PlayerStats> entry : statsMap.entrySet()) {
+                    PlayerStats s = entry.getValue();
+                    ps.setString(1, entry.getKey().toString());
+                    ps.setString(2, s.getName());
+                    ps.setInt(3, s.getCoins());
+                    ps.setInt(4, s.getWins());
+                    ps.setInt(5, s.getKills());
+                    ps.setInt(6, s.getDeaths());
+                    ps.setInt(7, s.getGames());
+                    ps.setInt(8, s.getBedsBroken());
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            connection.commit();
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to batch-save SQLite stats: " + e.getMessage());
+        } finally {
+            try {
+                connection.setAutoCommit(true);
+            } catch (SQLException ignored) {
+            }
         }
+    }
+
+    public void close() {
+        save();
+        if (connection != null) {
+            try {
+                connection.close();
+            } catch (SQLException ignored) {
+            }
+            connection = null;
+        }
+    }
+
+    public List<PlayerStats> getTopByKills(int limit) {
+        return getTopBy(PlayerStats::getKills, limit);
+    }
+
+    public List<PlayerStats> getTopByWins(int limit) {
+        return getTopBy(PlayerStats::getWins, limit);
+    }
+
+    public List<PlayerStats> getTopByBeds(int limit) {
+        return getTopBy(PlayerStats::getBedsBroken, limit);
+    }
+
+    private List<PlayerStats> getTopBy(ToIntFunction<PlayerStats> metric, int limit) {
+        List<PlayerStats> list = new ArrayList<>(statsMap.values());
+        list.sort(Comparator.comparingInt(metric).reversed().thenComparing(PlayerStats::getName));
+        if (list.size() > limit) {
+            return new ArrayList<>(list.subList(0, limit));
+        }
+        return list;
     }
 }

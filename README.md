@@ -22,9 +22,10 @@ A lightweight, custom-built **BedWars** plugin for **PaperSpigot 1.8.8** (suppor
     - Per-player Ender Chest storage during active matches.
     - Automatic cleanup of player inventories, Ender Chests, opened/loaded map chests, placed blocks, ground items, and broken beds on match end or player quit/leave.
 
-- **Shop, Stats, Scoreboards & Chat**
+- **Shop, Stats, Leaderboards, Scoreboards & Chat**
   - Invulnerable villager NPCs for **Shop** (`Магазин`) and **Upgrades** (`Улучшения`).
-  - Persistent player statistics & coin economy (`stats.yml`) with end-of-match summary (`Beds Broken`, `Kills / Deaths / K/D`, `Coins`).
+  - Local **SQLite** database (`bedwars.db`) for player statistics & coin economy, with end-of-match summary (`Beds Broken`, `Kills / Deaths / K/D`, `Coins`).
+  - Dynamic **Lobby Leaderboards** (ArmorStand holograms for Top Kills, Top Wins, and Top Beds Broken) with automatic cleanup of legacy map stands.
   - Dynamic sidebar **Scoreboards** for both Lobby and In-Game (live bed status `■` / `□` and alive team counts).
   - Isolated **Chat** channels: Lobby chat, Arena waiting chat, Team chat, `!` Global Arena chat, and Spectator chat.
 
@@ -50,6 +51,8 @@ src/main/java/ru/bedwars/
 │   ├── ArenaSelectorMenu.java      # 54-slot arena selector GUI
 │   ├── TeamSelectorMenu.java       # 18-slot team selector GUI
 │   └── ShopMenu.java               # Villager shop & upgrades GUI
+├── hologram/
+│   └── HologramManager.java        # Lobby top holograms & legacy ArmorStand cleanup
 ├── listener/
 │   ├── ChatListener.java           # Lobby / Team / Global (!) / Spectator chat
 │   ├── GameListener.java           # Block protection, bed break, chests, void & damage
@@ -63,7 +66,7 @@ src/main/java/ru/bedwars/
 │   └── ExploitGuardListener.java   # Anti-desync & move-packet rate protection
 └── stats/
     ├── PlayerStats.java            # Per-player stats model
-    └── StatsManager.java           # YAML persistence (stats.yml) & coin rewards
+    └── StatsManager.java           # SQLite persistence (bedwars.db), top queries & coins
 ```
 
 ---
@@ -80,6 +83,7 @@ src/main/java/ru/bedwars/
 | `/bw pos` | Print current world and exact coordinates (`X Y Z`, `yaw/pitch`) |
 | `/bw start` | Force-start the current arena |
 | `/bw npc <shop\|upgrade>` | Spawn a Shop or Upgrades villager NPC at your location |
+| `/bw cleanstands` | Remove legacy ArmorStands in the current world and refresh leaderboards |
 
 ---
 

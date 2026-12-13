@@ -1,6 +1,7 @@
 package ru.bedwars.stats;
 
 public class PlayerStats {
+    private String name;
     private int coins;
     private int wins;
     private int kills;
@@ -9,15 +10,27 @@ public class PlayerStats {
     private int bedsBroken;
 
     public PlayerStats() {
+        this("Player", 0, 0, 0, 0, 0, 0);
     }
 
-    public PlayerStats(int coins, int wins, int kills, int deaths, int games, int bedsBroken) {
+    public PlayerStats(String name, int coins, int wins, int kills, int deaths, int games, int bedsBroken) {
+        this.name = name != null ? name : "Player";
         this.coins = coins;
         this.wins = wins;
         this.kills = kills;
         this.deaths = deaths;
         this.games = games;
         this.bedsBroken = bedsBroken;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public void setName(String name) {
+        if (name != null && !name.isEmpty()) {
+            this.name = name;
+        }
     }
 
     public int getCoins() {
