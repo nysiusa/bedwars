@@ -56,7 +56,11 @@ public class BedWarsPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         for (Arena arena : arenaManager.getArenas()) {
-            arena.cancelTask();
+            if (arena.getState() == ArenaState.INGAME || arena.getState() == ArenaState.ENDING) {
+                gameManager.cleanupAndResetArena(arena);
+            } else {
+                arena.cancelTask();
+            }
         }
         if (statsManager != null) {
             statsManager.save();

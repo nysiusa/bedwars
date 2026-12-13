@@ -529,6 +529,7 @@ public class GameManager {
         Location lobbySpawn = ArenaManager.getLobbySpawnLocation();
         List<Player> returned = new ArrayList<>();
         for (UUID uuid : new ArrayList<>(arena.getPlayers())) {
+            arenaManager.clearPlayerArena(uuid);
             Player p = Bukkit.getPlayer(uuid);
             if (p != null && p.isOnline()) {
                 p.getInventory().clear();

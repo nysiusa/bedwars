@@ -84,6 +84,10 @@ public class ArenaManager {
         return playerArenas.get(uuid);
     }
 
+    public void clearPlayerArena(UUID uuid) {
+        playerArenas.remove(uuid);
+    }
+
     public boolean joinArena(Player player, Arena arena) {
         if (arena == null || !arena.getState().isJoinable() || arena.isFull()) {
             return false;
