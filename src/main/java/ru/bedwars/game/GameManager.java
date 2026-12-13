@@ -19,7 +19,6 @@ import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
-import ru.bedwars.hologram.HologramManager;
 import ru.bedwars.listener.LobbyListener;
 import ru.bedwars.scoreboard.ScoreboardManager;
 import ru.bedwars.stats.PlayerStats;
@@ -41,15 +40,13 @@ public class GameManager {
     private final ArenaManager arenaManager;
     private final StatsManager statsManager;
     private final ScoreboardManager scoreboardManager;
-    private final HologramManager hologramManager;
 
     public GameManager(Plugin plugin, ArenaManager arenaManager, StatsManager statsManager,
-                       ScoreboardManager scoreboardManager, HologramManager hologramManager) {
+                       ScoreboardManager scoreboardManager) {
         this.plugin = plugin;
         this.arenaManager = arenaManager;
         this.statsManager = statsManager;
         this.scoreboardManager = scoreboardManager;
-        this.hologramManager = hologramManager;
     }
 
     public void checkStartCountdown(Arena arena) {
@@ -139,6 +136,7 @@ public class GameManager {
                 continue;
             }
             statsManager.get(uuid).incrementGames();
+            statsManager.markDirty(uuid);
 
             TeamColor team = arena.autoAssignTeam(player);
             Location spawn = team != null ? arena.getTeamSpawn(team) : null;
@@ -273,6 +271,7 @@ public class GameManager {
         PlayerStats breakerStats = statsManager.get(breaker.getUniqueId());
         breakerStats.incrementBedsBroken();
         breakerStats.addCoins(StatsManager.COINS_BED_BREAK);
+        statsManager.markDirty(breaker.getUniqueId());
 
         breaker.sendMessage("§6+" + StatsManager.COINS_BED_BREAK + " монет §7за разрушение кровати!");
         broadcast(arena, "§cКровать команды " + ownerTeam.getColoredName() + " §cбыла сломана игроком §f" + breaker.getName() + "§c!");
@@ -346,6 +345,7 @@ public class GameManager {
 
         arena.addMatchDeath(uuid);
         statsManager.get(uuid).incrementDeaths();
+        statsManager.markDirty(uuid);
 
         TeamColor team = arena.getPlayerTeam(uuid);
         boolean canRespawn = team != null && arena.isBedAlive(team);
@@ -357,6 +357,7 @@ public class GameManager {
             PlayerStats kStats = statsManager.get(killerUuid);
             kStats.incrementKills();
             kStats.addCoins(reward);
+            statsManager.markDirty(killerUuid);
 
             Player killer = Bukkit.getPlayer(killerUuid);
             if (killer != null) {
@@ -460,9 +461,11 @@ public class GameManager {
                 stats.incrementWins();
                 stats.addCoins(StatsManager.COINS_WIN);
                 arena.addMatchCoins(uuid, StatsManager.COINS_WIN);
+                statsManager.markDirty(uuid);
             } else if (winner != null) {
                 stats.addCoins(StatsManager.COINS_LOSS);
                 arena.addMatchCoins(uuid, StatsManager.COINS_LOSS);
+                statsManager.markDirty(uuid);
             }
 
             Player p = Bukkit.getPlayer(uuid);
@@ -471,7 +474,7 @@ public class GameManager {
                 sendEndSummary(p, arena, stats);
             }
         }
-        statsManager.save();
+        statsManager.flushDirtyAsync();
 
         new BukkitRunnable() {
             @Override
@@ -558,7 +561,6 @@ public class GameManager {
         for (Player p : returned) {
             scoreboardManager.update(p);
         }
-        hologramManager.refresh();
     }
 
     public void updateScoreboard(Player player) {

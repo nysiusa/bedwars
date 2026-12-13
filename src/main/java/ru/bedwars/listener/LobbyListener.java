@@ -11,7 +11,6 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.game.GameManager;
-import ru.bedwars.hologram.HologramManager;
 import ru.bedwars.scoreboard.ScoreboardManager;
 import ru.bedwars.stats.StatsManager;
 
@@ -19,14 +18,11 @@ public class LobbyListener implements Listener {
     private final ArenaManager arenaManager;
     private final ScoreboardManager scoreboardManager;
     private final StatsManager statsManager;
-    private final HologramManager hologramManager;
 
-    public LobbyListener(ArenaManager arenaManager, ScoreboardManager scoreboardManager,
-                         StatsManager statsManager, HologramManager hologramManager) {
+    public LobbyListener(ArenaManager arenaManager, ScoreboardManager scoreboardManager, StatsManager statsManager) {
         this.arenaManager = arenaManager;
         this.scoreboardManager = scoreboardManager;
         this.statsManager = statsManager;
-        this.hologramManager = hologramManager;
     }
 
     @EventHandler
@@ -39,7 +35,6 @@ public class LobbyListener implements Listener {
         }
         giveLobbyItems(player);
         scoreboardManager.update(player);
-        hologramManager.refresh();
     }
 
     @EventHandler

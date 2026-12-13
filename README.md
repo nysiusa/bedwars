@@ -84,6 +84,7 @@ src/main/java/ru/bedwars/
 | `/bw start` | Force-start the current arena |
 | `/bw npc <shop\|upgrade>` | Spawn a Shop or Upgrades villager NPC at your location |
 | `/bw cleanstands` | Remove legacy ArmorStands in the current world and refresh leaderboards |
+| `/bw toprefresh` | Flush dirty stats to SQLite and refresh leaderboard holograms immediately |
 
 ---
 

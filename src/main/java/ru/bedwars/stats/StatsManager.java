@@ -1,5 +1,6 @@
 package ru.bedwars.stats;
 
+import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
@@ -13,8 +14,10 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToIntFunction;
@@ -29,6 +32,8 @@ public class StatsManager {
     private final Plugin plugin;
     private final File dbFile;
     private final Map<UUID, PlayerStats> statsMap = new ConcurrentHashMap<>();
+    private final Set<UUID> dirtyPlayers = ConcurrentHashMap.newKeySet();
+    private final Object dbLock = new Object();
     private Connection connection;
 
     public StatsManager(Plugin plugin) {
@@ -87,11 +92,12 @@ public class StatsManager {
                                 sec.getInt("games", 0),
                                 sec.getInt("bedsBroken", 0)
                         ));
+                        dirtyPlayers.add(uuid);
                     }
                 } catch (IllegalArgumentException ignored) {
                 }
             }
-            save();
+            flushDirtySync();
         }
         legacyYaml.renameTo(new File(plugin.getDataFolder(), "stats.yml.migrated"));
     }
@@ -123,80 +129,105 @@ public class StatsManager {
     }
 
     public PlayerStats get(UUID uuid) {
-        return statsMap.computeIfAbsent(uuid, k -> new PlayerStats());
+        return statsMap.computeIfAbsent(uuid, k -> {
+            dirtyPlayers.add(k);
+            return new PlayerStats();
+        });
+    }
+
+    public void markDirty(UUID uuid) {
+        dirtyPlayers.add(uuid);
     }
 
     public void updateName(UUID uuid, String name) {
+        boolean isNew = !statsMap.containsKey(uuid);
         PlayerStats stats = get(uuid);
-        stats.setName(name);
-        savePlayer(uuid);
-    }
-
-    public void savePlayer(UUID uuid) {
-        if (connection == null) {
-            return;
-        }
-        PlayerStats s = statsMap.get(uuid);
-        if (s == null) {
-            return;
-        }
-        String sql = "INSERT OR REPLACE INTO player_stats (uuid, name, coins, wins, kills, deaths, games, beds_broken) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setString(1, uuid.toString());
-            ps.setString(2, s.getName());
-            ps.setInt(3, s.getCoins());
-            ps.setInt(4, s.getWins());
-            ps.setInt(5, s.getKills());
-            ps.setInt(6, s.getDeaths());
-            ps.setInt(7, s.getGames());
-            ps.setInt(8, s.getBedsBroken());
-            ps.executeUpdate();
-        } catch (SQLException e) {
-            plugin.getLogger().warning("Failed to save player stats: " + e.getMessage());
+        if (isNew || !name.equals(stats.getName())) {
+            stats.setName(name);
+            dirtyPlayers.add(uuid);
         }
     }
 
-    public void save() {
-        if (connection == null) {
+    public void flushDirtyAsync() {
+        Map<UUID, PlayerStats> snapshot = takeDirtySnapshot();
+        if (snapshot.isEmpty()) {
             return;
         }
-        String sql = "INSERT OR REPLACE INTO player_stats (uuid, name, coins, wins, kills, deaths, games, beds_broken) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        try {
-            connection.setAutoCommit(false);
-            try (PreparedStatement ps = connection.prepareStatement(sql)) {
-                for (Map.Entry<UUID, PlayerStats> entry : statsMap.entrySet()) {
-                    PlayerStats s = entry.getValue();
-                    ps.setString(1, entry.getKey().toString());
-                    ps.setString(2, s.getName());
-                    ps.setInt(3, s.getCoins());
-                    ps.setInt(4, s.getWins());
-                    ps.setInt(5, s.getKills());
-                    ps.setInt(6, s.getDeaths());
-                    ps.setInt(7, s.getGames());
-                    ps.setInt(8, s.getBedsBroken());
-                    ps.addBatch();
-                }
-                ps.executeBatch();
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> writeSnapshot(snapshot));
+    }
+
+    public void flushDirtySync() {
+        Map<UUID, PlayerStats> snapshot = takeDirtySnapshot();
+        if (!snapshot.isEmpty()) {
+            writeSnapshot(snapshot);
+        }
+    }
+
+    private Map<UUID, PlayerStats> takeDirtySnapshot() {
+        Map<UUID, PlayerStats> snapshot = new HashMap<>();
+        if (dirtyPlayers.isEmpty()) {
+            return snapshot;
+        }
+        List<UUID> keys = new ArrayList<>(dirtyPlayers);
+        dirtyPlayers.removeAll(keys);
+        for (UUID uuid : keys) {
+            PlayerStats s = statsMap.get(uuid);
+            if (s != null) {
+                snapshot.put(uuid, new PlayerStats(
+                        s.getName(), s.getCoins(), s.getWins(), s.getKills(),
+                        s.getDeaths(), s.getGames(), s.getBedsBroken()
+                ));
             }
-            connection.commit();
-        } catch (SQLException e) {
-            plugin.getLogger().warning("Failed to batch-save SQLite stats: " + e.getMessage());
-        } finally {
+        }
+        return snapshot;
+    }
+
+    private void writeSnapshot(Map<UUID, PlayerStats> snapshot) {
+        synchronized (dbLock) {
+            if (connection == null || snapshot.isEmpty()) {
+                return;
+            }
+            String sql = "INSERT OR REPLACE INTO player_stats (uuid, name, coins, wins, kills, deaths, games, beds_broken) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
             try {
-                connection.setAutoCommit(true);
-            } catch (SQLException ignored) {
+                connection.setAutoCommit(false);
+                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                    for (Map.Entry<UUID, PlayerStats> entry : snapshot.entrySet()) {
+                        PlayerStats s = entry.getValue();
+                        ps.setString(1, entry.getKey().toString());
+                        ps.setString(2, s.getName());
+                        ps.setInt(3, s.getCoins());
+                        ps.setInt(4, s.getWins());
+                        ps.setInt(5, s.getKills());
+                        ps.setInt(6, s.getDeaths());
+                        ps.setInt(7, s.getGames());
+                        ps.setInt(8, s.getBedsBroken());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                connection.commit();
+            } catch (SQLException e) {
+                plugin.getLogger().warning("Failed to save SQLite stats: " + e.getMessage());
+                dirtyPlayers.addAll(snapshot.keySet());
+            } finally {
+                try {
+                    connection.setAutoCommit(true);
+                } catch (SQLException ignored) {
+                }
             }
         }
     }
 
     public void close() {
-        save();
-        if (connection != null) {
-            try {
-                connection.close();
-            } catch (SQLException ignored) {
+        flushDirtySync();
+        synchronized (dbLock) {
+            if (connection != null) {
+                try {
+                    connection.close();
+                } catch (SQLException ignored) {
+                }
+                connection = null;
             }
-            connection = null;
         }
     }
 

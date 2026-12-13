@@ -37,7 +37,7 @@ public class BedWarsPlugin extends JavaPlugin {
         this.statsManager = new StatsManager(this);
         this.scoreboardManager = new ScoreboardManager(arenaManager, statsManager);
         this.hologramManager = new HologramManager(this, statsManager);
-        this.gameManager = new GameManager(this, arenaManager, statsManager, scoreboardManager, hologramManager);
+        this.gameManager = new GameManager(this, arenaManager, statsManager, scoreboardManager);
         this.npcManager = new NpcManager(arenaManager);
 
         World lobby = Bukkit.getWorlds().get(0);
@@ -46,7 +46,7 @@ public class BedWarsPlugin extends JavaPlugin {
         }
 
         getServer().getPluginManager().registerEvents(new MenuListener(arenaManager, gameManager), this);
-        getServer().getPluginManager().registerEvents(new LobbyListener(arenaManager, scoreboardManager, statsManager, hologramManager), this);
+        getServer().getPluginManager().registerEvents(new LobbyListener(arenaManager, scoreboardManager, statsManager), this);
         getServer().getPluginManager().registerEvents(new GameListener(arenaManager, gameManager), this);
         getServer().getPluginManager().registerEvents(new ChatListener(arenaManager), this);
         getServer().getPluginManager().registerEvents(npcManager, this);
@@ -68,6 +68,7 @@ public class BedWarsPlugin extends JavaPlugin {
             }
         }
         if (hologramManager != null) {
+            hologramManager.stopRefreshTask();
             hologramManager.clearManagedStands();
         }
         if (statsManager != null) {
@@ -162,7 +163,13 @@ public class BedWarsPlugin extends JavaPlugin {
                 player.sendMessage("§aУдалено старых стендов: §e" + removed);
                 return true;
             }
-            player.sendMessage("§dBedWars §7— команды: §f/bw menu§7, §f/bw team§7, §f/bw pos§7, §f/bw start§7, §f/bw npc <shop|upgrade>§7, §f/bw cleanstands§7, §f/bw leave");
+            if (args[0].equalsIgnoreCase("toprefresh")) {
+                statsManager.flushDirtyAsync();
+                hologramManager.updateTexts();
+                player.sendMessage("§aГолограммы топов обновлены.");
+                return true;
+            }
+            player.sendMessage("§dBedWars §7— команды: §f/bw menu§7, §f/bw team§7, §f/bw pos§7, §f/bw start§7, §f/bw npc <shop|upgrade>§7, §f/bw cleanstands§7, §f/bw toprefresh§7, §f/bw leave");
             return true;
         }
         return false;
