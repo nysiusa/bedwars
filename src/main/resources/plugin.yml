@@ -1,0 +1,17 @@
+name: BedWars
+version: 0.1.0
+main: ru.bedwars.BedWarsPlugin
+author: whoami
+description: Custom BedWars 1.8.8/1.8.9 plugin
+
+commands:
+  bw:
+    description: Основная команда BedWars
+    aliases: [bedwars]
+    usage: /bw [menu|team|leave]
+  arenas:
+    description: Открыть меню выбора арены
+    usage: /arenas
+  teams:
+    description: Открыть меню выбора команды
+    usage: /teams

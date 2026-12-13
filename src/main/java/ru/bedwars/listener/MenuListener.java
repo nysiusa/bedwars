@@ -1,0 +1,227 @@
+package ru.bedwars.listener;
+
+import org.bukkit.ChatColor;
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.inventory.ItemStack;
+import ru.bedwars.arena.Arena;
+import ru.bedwars.arena.ArenaManager;
+import ru.bedwars.arena.ArenaState;
+import ru.bedwars.arena.TeamColor;
+import ru.bedwars.game.GameManager;
+import ru.bedwars.gui.ArenaSelectorMenu;
+import ru.bedwars.gui.ShopMenu;
+import ru.bedwars.gui.TeamSelectorMenu;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+public class MenuListener implements Listener {
+    public static final String COMPASS_NAME = "§aВыбор арены";
+    public static final String TEAM_ITEM_NAME = "§aВыбор команды";
+    public static final String LEAVE_BED_NAME = "§cВыйти в лобби";
+
+    private final ArenaManager arenaManager;
+    private final GameManager gameManager;
+    private final Map<UUID, String> pendingArenaSelection = new ConcurrentHashMap<>();
+
+    public MenuListener(ArenaManager arenaManager, GameManager gameManager) {
+        this.arenaManager = arenaManager;
+        this.gameManager = gameManager;
+    }
+
+    @EventHandler
+    public void onInteract(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        ItemStack item = event.getItem();
+        if (item == null || !item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) {
+            return;
+        }
+        Player player = event.getPlayer();
+        String name = item.getItemMeta().getDisplayName();
+
+        if (item.getType() == Material.COMPASS && COMPASS_NAME.equals(name)) {
+            event.setCancelled(true);
+            player.openInventory(ArenaSelectorMenu.create(arenaManager));
+        } else if (item.getType() == Material.WOOL && TEAM_ITEM_NAME.equals(name)) {
+            event.setCancelled(true);
+            Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+            if (arena == null) {
+                player.sendMessage("§cВы сейчас не находитесь на арене.");
+                return;
+            }
+            if (arena.getState() == ArenaState.INGAME) {
+                return;
+            }
+            player.openInventory(TeamSelectorMenu.create(arena));
+        } else if (item.getType() == Material.BED && LEAVE_BED_NAME.equals(name)) {
+            event.setCancelled(true);
+            Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+            arenaManager.leaveArena(player);
+            LobbyListener.giveLobbyItems(player);
+            gameManager.updateScoreboard(player);
+            player.sendMessage("§eВы вернулись в лобби.");
+            if (arena != null && arena.getState() == ArenaState.INGAME) {
+                gameManager.checkWin(arena);
+            }
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player)) {
+            return;
+        }
+        String title = event.getView().getTitle();
+        boolean isMenu = ArenaSelectorMenu.TITLE.equals(title)
+                || TeamSelectorMenu.TITLE.equals(title)
+                || ShopMenu.TITLE.equals(title)
+                || ShopMenu.UPGRADES_TITLE.equals(title);
+        if (!isMenu) {
+            return;
+        }
+
+        event.setCancelled(true);
+        Player player = (Player) event.getWhoClicked();
+        ItemStack clicked = event.getCurrentItem();
+        if (clicked == null || clicked.getType() == Material.AIR || !clicked.hasItemMeta()) {
+            return;
+        }
+
+        if (ArenaSelectorMenu.TITLE.equals(title)) {
+            handleArenaMenuClick(player, event.getRawSlot(), clicked);
+        } else if (TeamSelectorMenu.TITLE.equals(title)) {
+            handleTeamMenuClick(player, event.getRawSlot());
+        } else if (ShopMenu.TITLE.equals(title)) {
+            Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+            TeamColor color = arena != null ? arena.getPlayerTeam(player.getUniqueId()) : null;
+            ShopMenu.handleShopClick(player, event.getRawSlot(), color);
+        }
+    }
+
+    private void handleArenaMenuClick(Player player, int rawSlot, ItemStack clicked) {
+        if (rawSlot == ArenaSelectorMenu.QUICK_JOIN_SLOT) {
+            Arena quick = arenaManager.findQuickJoinArena();
+            if (quick == null) {
+                player.sendMessage("§cСейчас нет доступных арен для быстрого входа.");
+                return;
+            }
+            openTeamSelectionForJoin(player, quick);
+            return;
+        }
+
+        if (clicked.getType() != Material.FIREWORK_CHARGE || !clicked.getItemMeta().hasDisplayName()) {
+            return;
+        }
+
+        String id = ChatColor.stripColor(clicked.getItemMeta().getDisplayName());
+        Arena arena = arenaManager.getArena(id);
+        if (arena == null) {
+            return;
+        }
+        if (!arena.getState().isJoinable()) {
+            player.sendMessage("§cНа арене §f" + arena.getId() + " §cуже идёт игра.");
+            return;
+        }
+        openTeamSelectionForJoin(player, arena);
+    }
+
+    private void openTeamSelectionForJoin(Player player, Arena arena) {
+        if (!arena.getState().isJoinable() || arena.isFull()) {
+            player.sendMessage("§cАрена §f" + arena.getId() + " §cсейчас недоступна или заполнена.");
+            return;
+        }
+        pendingArenaSelection.put(player.getUniqueId(), arena.getId());
+        player.openInventory(TeamSelectorMenu.create(arena));
+    }
+
+    private void joinWithTeam(Player player, Arena arena, TeamColor chosen) {
+        if (!arena.getState().isJoinable() || arena.isFull()) {
+            player.sendMessage("§cАрена §f" + arena.getId() + " §cсейчас недоступна или заполнена.");
+            player.closeInventory();
+            return;
+        }
+        if (arena.getTeamSizeCurrent(chosen) >= arena.getTeamSize()) {
+            player.sendMessage("§cКоманда " + chosen.getColoredName() + " §cуже заполнена!");
+            return;
+        }
+        if (!arenaManager.joinArena(player, arena)) {
+            player.sendMessage("§cНе удалось подключиться к арене §f" + arena.getId() + "§c.");
+            player.closeInventory();
+            return;
+        }
+        arena.selectTeam(player, chosen);
+        player.closeInventory();
+        player.sendMessage("§aВы подключились к арене §d" + arena.getId() + " §7(" + arena.getMapName() + " — " + arena.getModeName() + ") §aза команду " + chosen.getColoredName() + "§a!");
+        LobbyListener.giveArenaWaitingItems(player);
+        gameManager.updateArenaScoreboards(arena);
+        gameManager.checkStartCountdown(arena);
+    }
+
+    private void handleTeamMenuClick(Player player, int rawSlot) {
+        UUID uuid = player.getUniqueId();
+        Arena currentArena = arenaManager.getPlayerArena(uuid);
+        if (currentArena == null) {
+            String pendingId = pendingArenaSelection.get(uuid);
+            Arena targetArena = pendingId != null ? arenaManager.getArena(pendingId) : null;
+            if (targetArena == null) {
+                player.closeInventory();
+                return;
+            }
+            List<TeamColor> colors = targetArena.getTeamColors();
+            if (rawSlot < 0 || rawSlot >= colors.size()) {
+                return;
+            }
+            pendingArenaSelection.remove(uuid);
+            joinWithTeam(player, targetArena, colors.get(rawSlot));
+            return;
+        }
+
+        if (currentArena.getState() == ArenaState.INGAME || currentArena.getState() == ArenaState.ENDING) {
+            player.closeInventory();
+            return;
+        }
+
+        List<TeamColor> colors = currentArena.getTeamColors();
+        if (rawSlot < 0 || rawSlot >= colors.size()) {
+            return;
+        }
+        TeamColor chosen = colors.get(rawSlot);
+        if (chosen == currentArena.getPlayerTeam(uuid)) {
+            player.sendMessage("§eВы уже находитесь в команде " + chosen.getColoredName() + "§e.");
+            return;
+        }
+        if (currentArena.selectTeam(player, chosen)) {
+            player.sendMessage("§aВы выбрали команду " + chosen.getColoredName() + "§a!");
+            player.openInventory(TeamSelectorMenu.create(currentArena));
+            gameManager.updateArenaScoreboards(currentArena);
+            gameManager.checkStartCountdown(currentArena);
+        } else {
+            player.sendMessage("§cКоманда " + chosen.getColoredName() + " §cуже заполнена!");
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClose(InventoryCloseEvent event) {
+        if (TeamSelectorMenu.TITLE.equals(event.getView().getTitle())) {
+            pendingArenaSelection.remove(event.getPlayer().getUniqueId());
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        pendingArenaSelection.remove(event.getPlayer().getUniqueId());
+    }
+}

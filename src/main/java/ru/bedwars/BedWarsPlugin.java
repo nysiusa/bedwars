@@ -1,0 +1,156 @@
+package ru.bedwars;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
+import ru.bedwars.arena.Arena;
+import ru.bedwars.arena.ArenaManager;
+import ru.bedwars.arena.ArenaState;
+import ru.bedwars.game.GameManager;
+import ru.bedwars.gui.ArenaSelectorMenu;
+import ru.bedwars.gui.TeamSelectorMenu;
+import ru.bedwars.listener.ChatListener;
+import ru.bedwars.listener.GameListener;
+import ru.bedwars.listener.LobbyListener;
+import ru.bedwars.listener.MenuListener;
+import ru.bedwars.npc.NpcManager;
+import ru.bedwars.scoreboard.ScoreboardManager;
+import ru.bedwars.security.ExploitGuardListener;
+import ru.bedwars.stats.StatsManager;
+
+public class BedWarsPlugin extends JavaPlugin {
+    private ArenaManager arenaManager;
+    private StatsManager statsManager;
+    private ScoreboardManager scoreboardManager;
+    private GameManager gameManager;
+    private NpcManager npcManager;
+
+    @Override
+    public void onEnable() {
+        this.arenaManager = new ArenaManager();
+        this.statsManager = new StatsManager(this);
+        this.scoreboardManager = new ScoreboardManager(arenaManager, statsManager);
+        this.gameManager = new GameManager(this, arenaManager, statsManager, scoreboardManager);
+        this.npcManager = new NpcManager(arenaManager);
+
+        World lobby = Bukkit.getWorlds().get(0);
+        if (lobby != null) {
+            lobby.setSpawnLocation(-1, 179, 25);
+        }
+
+        getServer().getPluginManager().registerEvents(new MenuListener(arenaManager, gameManager), this);
+        getServer().getPluginManager().registerEvents(new LobbyListener(arenaManager, scoreboardManager), this);
+        getServer().getPluginManager().registerEvents(new GameListener(arenaManager, gameManager), this);
+        getServer().getPluginManager().registerEvents(new ChatListener(arenaManager), this);
+        getServer().getPluginManager().registerEvents(npcManager, this);
+        getServer().getPluginManager().registerEvents(new ExploitGuardListener(), this);
+
+        scoreboardManager.updateAll();
+        getLogger().info("BedWars plugin enabled! Loaded " + arenaManager.getArenas().size() + " arenas.");
+    }
+
+    @Override
+    public void onDisable() {
+        for (Arena arena : arenaManager.getArenas()) {
+            arena.cancelTask();
+        }
+        if (statsManager != null) {
+            statsManager.save();
+        }
+        getLogger().info("BedWars plugin disabled.");
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof Player)) {
+            sender.sendMessage("Только для игроков.");
+            return true;
+        }
+        Player player = (Player) sender;
+        String name = command.getName().toLowerCase();
+
+        if (name.equals("arenas")) {
+            player.openInventory(ArenaSelectorMenu.create(arenaManager));
+            return true;
+        }
+
+        if (name.equals("teams")) {
+            Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+            if (arena == null) {
+                player.sendMessage("§cВы сейчас не находитесь на арене. Используйте /arenas.");
+                return true;
+            }
+            player.openInventory(TeamSelectorMenu.create(arena));
+            return true;
+        }
+
+        if (name.equals("bw")) {
+            if (args.length == 0 || args[0].equalsIgnoreCase("menu") || args[0].equalsIgnoreCase("arenas")) {
+                player.openInventory(ArenaSelectorMenu.create(arenaManager));
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("team") || args[0].equalsIgnoreCase("teams")) {
+                Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+                if (arena == null) {
+                    player.sendMessage("§cСначала выберите арену через /arenas.");
+                    return true;
+                }
+                player.openInventory(TeamSelectorMenu.create(arena));
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("leave")) {
+                Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+                arenaManager.leaveArena(player);
+                LobbyListener.giveLobbyItems(player);
+                scoreboardManager.update(player);
+                player.sendMessage("§eВы покинули арену.");
+                if (arena != null && arena.getState() == ArenaState.INGAME) {
+                    gameManager.checkWin(arena);
+                }
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("pos")) {
+                Location l = player.getLocation();
+                player.sendMessage(String.format(
+                        "§d[Pos] §7Мир: §f%s §7| X: §a%d §7Y: §a%d §7Z: §a%d §7(%.2f, %.2f, %.2f | yaw=%.1f pitch=%.1f)",
+                        l.getWorld().getName(),
+                        l.getBlockX(), l.getBlockY(), l.getBlockZ(),
+                        l.getX(), l.getY(), l.getZ(), l.getYaw(), l.getPitch()
+                ));
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("start")) {
+                Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+                if (arena == null) {
+                    player.sendMessage("§cВы не на арене.");
+                    return true;
+                }
+                gameManager.startGame(arena);
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("npc") && args.length >= 2) {
+                if (args[1].equalsIgnoreCase("shop")) {
+                    npcManager.spawnShopNpc(player.getLocation());
+                    player.sendMessage("§aЖитель §eМагазин §aпоставлен на ваших координатах.");
+                    return true;
+                }
+                if (args[1].equalsIgnoreCase("upgrade")) {
+                    npcManager.spawnUpgradeNpc(player.getLocation());
+                    player.sendMessage("§aЖитель §bУлучшения §aпоставлен на ваших координатах.");
+                    return true;
+                }
+            }
+            player.sendMessage("§dBedWars §7— команды: §f/bw menu§7, §f/bw team§7, §f/bw pos§7, §f/bw start§7, §f/bw npc <shop|upgrade>§7, §f/bw leave");
+            return true;
+        }
+        return false;
+    }
+
+    public ArenaManager getArenaManager() {
+        return arenaManager;
+    }
+}
