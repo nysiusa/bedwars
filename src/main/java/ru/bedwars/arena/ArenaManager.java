@@ -1,14 +1,17 @@
 package ru.bedwars.arena;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Difficulty;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.entity.Player;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -16,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.logging.Logger;
 
 public class ArenaManager {
     private final Map<String, Arena> arenas = new LinkedHashMap<>();
@@ -138,7 +142,11 @@ public class ArenaManager {
             return;
         }
         if (!arena.getSpawners().isEmpty()) {
-            return;
+            Location first = arena.getSpawners().get(0);
+            if (first != null && world.equals(first.getWorld())) {
+                return;
+            }
+            arena.clearWorldPoints();
         }
         // Координаты Farmland от пользователя:
         arena.setTeamBed(TeamColor.GREEN, new Location(world, 33559, 60, 33604));
@@ -150,6 +158,87 @@ public class ArenaManager {
         arena.addSpawner(new Location(world, 33640, 59, 33602));
     }
 
+    public File getTemplateFolder(String worldName) {
+        File templatesRoot = new File(Bukkit.getWorldContainer(), "templates");
+        return new File(templatesRoot, worldName);
+    }
+
+    public boolean hasTemplate(String worldName) {
+        File tpl = getTemplateFolder(worldName);
+        return tpl.isDirectory() && new File(tpl, "level.dat").isFile();
+    }
+
+    public void restoreAllArenaTemplatesOnStartup(Logger logger) {
+        for (Arena arena : arenas.values()) {
+            String worldName = arena.getWorldName();
+            if (hasTemplate(worldName)) {
+                boolean ok = restoreWorldFromTemplate(arena);
+                if (logger != null) {
+                    if (ok) {
+                        logger.info("Restored clean arena template for world: " + worldName);
+                    } else {
+                        logger.warning("Failed to restore template for world: " + worldName);
+                    }
+                }
+            }
+        }
+    }
+
+    public boolean restoreWorldFromTemplate(Arena arena) {
+        String worldName = arena.getWorldName();
+        File templateFolder = getTemplateFolder(worldName);
+        if (!templateFolder.isDirectory() || !new File(templateFolder, "level.dat").isFile()) {
+            return false;
+        }
+
+        World loaded = Bukkit.getWorld(worldName);
+        if (loaded != null) {
+            Location lobbySpawn = getLobbySpawnLocation();
+            for (Player p : new ArrayList<>(loaded.getPlayers())) {
+                if (lobbySpawn != null) {
+                    p.setFallDistance(0.0f);
+                    p.teleport(lobbySpawn);
+                    p.setFallDistance(0.0f);
+                }
+            }
+            if (!Bukkit.unloadWorld(loaded, false)) {
+                return false;
+            }
+        }
+
+        arena.clearWorldPoints();
+        File targetFolder = new File(Bukkit.getWorldContainer(), worldName);
+        try {
+            deleteRecursively(targetFolder);
+            copyWorldRecursively(templateFolder, targetFolder);
+            return true;
+        } catch (IOException e) {
+            Bukkit.getLogger().warning("[BedWars] Template restore failed for " + worldName + ": " + e.getMessage());
+            return false;
+        }
+    }
+
+    public void unloadArenaWorldsWithoutSaving() {
+        Location lobbySpawn = getLobbySpawnLocation();
+        for (Arena arena : arenas.values()) {
+            World world = Bukkit.getWorld(arena.getWorldName());
+            if (world == null) {
+                continue;
+            }
+            if (lobbySpawn != null && world.equals(lobbySpawn.getWorld())) {
+                continue;
+            }
+            for (Player p : new ArrayList<>(world.getPlayers())) {
+                if (lobbySpawn != null) {
+                    p.setFallDistance(0.0f);
+                    p.teleport(lobbySpawn);
+                    p.setFallDistance(0.0f);
+                }
+            }
+            Bukkit.unloadWorld(world, false);
+        }
+    }
+
     public World getOrLoadArenaWorld(Arena arena) {
         String worldName = arena.getWorldName();
         World world = Bukkit.getWorld(worldName);
@@ -157,6 +246,9 @@ public class ArenaManager {
             return world;
         }
         File worldFolder = new File(Bukkit.getWorldContainer(), worldName);
+        if ((!worldFolder.exists() || !new File(worldFolder, "level.dat").exists()) && hasTemplate(worldName)) {
+            restoreWorldFromTemplate(arena);
+        }
         if (!worldFolder.exists() || !new File(worldFolder, "level.dat").exists()) {
             return null;
         }
@@ -166,8 +258,15 @@ public class ArenaManager {
         world = Bukkit.createWorld(creator);
         if (world != null) {
             world.setAutoSave(false);
+            world.setDifficulty(Difficulty.PEACEFUL);
+            world.setStorm(false);
+            world.setThundering(false);
+            world.setWeatherDuration(Integer.MAX_VALUE);
+            world.setThunderDuration(Integer.MAX_VALUE);
             world.setGameRuleValue("doMobSpawning", "false");
             world.setGameRuleValue("doDaylightCycle", "false");
+            world.setGameRuleValue("mobGriefing", "false");
+            world.setGameRuleValue("doFireTick", "false");
             world.setTime(6000L);
         }
         return world;
@@ -186,5 +285,42 @@ public class ArenaManager {
         player.setAllowFlight(true);
         player.setFlying(true);
         player.sendMessage("§7Режим осмотра карты: полёт включён. Используй §f/bw pos §7для просмотра координат.");
+    }
+
+    private static void deleteRecursively(File file) throws IOException {
+        if (file == null || !file.exists()) {
+            return;
+        }
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        if (!file.delete()) {
+            throw new IOException("Could not delete " + file.getAbsolutePath());
+        }
+    }
+
+    private static void copyWorldRecursively(File source, File target) throws IOException {
+        if (source.isDirectory()) {
+            if (!target.exists() && !target.mkdirs()) {
+                throw new IOException("Could not create directory " + target.getAbsolutePath());
+            }
+            File[] children = source.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    String name = child.getName();
+                    if ("uid.dat".equalsIgnoreCase(name) || "session.lock".equalsIgnoreCase(name)) {
+                        continue;
+                    }
+                    copyWorldRecursively(child, new File(target, name));
+                }
+            }
+        } else {
+            Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 }

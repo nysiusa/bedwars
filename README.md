@@ -18,14 +18,17 @@ A lightweight, custom-built **BedWars** plugin for **PaperSpigot 1.8.8** (suppor
     - Protects original map blocks, team spawns, spawners, and your own bed.
     - Intercepts lethal hits and void falls (`Y < 30`): 5-second spectator respawn while your bed is alive, or final elimination once your bed is broken.
     - Transfers victim's resources (`IRON_INGOT`, `GOLD_INGOT`, `DIAMOND`, `EMERALD`) and bought swords to the killer.
+  - **Crash-Safe Arena Rollback & Environment Protection:**
+    - Template-based world reset (`templates/<worldName>`) on server startup and after every match, plus `autoSave=false` and `save=false` unloads so maps stay clean even after a hard crash.
+    - Prevents farmland trampling (`SOIL`), leaf decay, fire spread, rain/thunder, and hostile/ambient mob spawning (`Difficulty.PEACEFUL`).
   - **Personal Ender Chest & Arena Cleanup:**
     - Per-player Ender Chest storage during active matches.
     - Automatic cleanup of player inventories, Ender Chests, opened/loaded map chests, placed blocks, ground items, and broken beds on match end or player quit/leave.
 
 - **Shop, Stats, Leaderboards, Scoreboards & Chat**
   - Invulnerable villager NPCs for **Shop** (`Магазин`) and **Upgrades** (`Улучшения`).
-  - Local **SQLite** database (`bedwars.db`) for player statistics & coin economy, with end-of-match summary (`Beds Broken`, `Kills / Deaths / K/D`, `Coins`).
-  - Dynamic **Lobby Leaderboards** (ArmorStand holograms for Top Kills, Top Wins, and Top Beds Broken) with automatic cleanup of legacy map stands.
+  - Local **SQLite (WAL mode)** database (`bedwars.db`) for crash-safe player statistics & coin economy, with periodic dirty-only async flushing, shutdown hook, and end-of-match summary (`Beds Broken`, `Kills / Deaths / K/D`, `Coins`).
+  - Dynamic **Lobby Leaderboards** (ArmorStand holograms for Top Kills, Top Wins, and Top Beds Broken) refreshed in-place every 15 minutes with automatic cleanup of legacy map stands.
   - Dynamic sidebar **Scoreboards** for both Lobby and In-Game (live bed status `■` / `□` and alive team counts).
   - Isolated **Chat** channels: Lobby chat, Arena waiting chat, Team chat, `!` Global Arena chat, and Spectator chat.
 
@@ -55,9 +58,10 @@ src/main/java/ru/bedwars/
 │   └── HologramManager.java        # Lobby top holograms & legacy ArmorStand cleanup
 ├── listener/
 │   ├── ChatListener.java           # Lobby / Team / Global (!) / Spectator chat
-│   ├── GameListener.java           # Block protection, bed break, chests, void & damage
+│   ├── GameListener.java           # Block & farmland protection, bed break, chests, void & damage
 │   ├── LobbyListener.java          # Lobby spawn, items & join/quit handling
-│   └── MenuListener.java           # GUI interactions & mandatory team selection
+│   ├── MenuListener.java           # GUI interactions & mandatory team selection
+│   └── WorldEnvironmentListener.java # Peaceful difficulty, no hostile/ambient mobs & clear weather
 ├── npc/
 │   └── NpcManager.java             # Stationary shop & upgrade villager NPCs
 ├── scoreboard/

@@ -17,6 +17,7 @@ import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityInteractEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -157,6 +158,22 @@ public class GameListener implements Listener {
             return;
         }
         event.blockList().clear();
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFarmlandTrample(PlayerInteractEvent event) {
+        if (event.getAction() == Action.PHYSICAL
+                && event.getClickedBlock() != null
+                && event.getClickedBlock().getType() == Material.SOIL) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onEntityFarmlandTrample(EntityInteractEvent event) {
+        if (event.getBlock() != null && event.getBlock().getType() == Material.SOIL) {
+            event.setCancelled(true);
+        }
     }
 
     @EventHandler(ignoreCancelled = true)

@@ -410,6 +410,12 @@ public class Arena {
         return players.size() >= getMaxPlayers();
     }
 
+    public void clearWorldPoints() {
+        teamSpawns.clear();
+        teamBeds.clear();
+        spawners.clear();
+    }
+
     public void resetGameState() {
         cancelTask();
         spectators.clear();
@@ -417,6 +423,7 @@ public class Arena {
         placedBlocks.clear();
         openedChests.clear();
         brokenBedBlocks.clear();
+        clearWorldPoints();
         matchKills.clear();
         matchDeaths.clear();
         matchBeds.clear();

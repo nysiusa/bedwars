@@ -504,35 +504,6 @@ public class GameManager {
 
     @SuppressWarnings("deprecation")
     public void cleanupAndResetArena(Arena arena) {
-        World world = Bukkit.getWorld(arena.getWorldName());
-        if (world != null) {
-            for (Location loc : arena.getOpenedChests()) {
-                org.bukkit.block.BlockState state = loc.getBlock().getState();
-                if (state instanceof org.bukkit.block.Chest) {
-                    ((org.bukkit.block.Chest) state).getBlockInventory().clear();
-                }
-            }
-            for (org.bukkit.Chunk chunk : world.getLoadedChunks()) {
-                for (org.bukkit.block.BlockState te : chunk.getTileEntities()) {
-                    if (te instanceof org.bukkit.block.Chest) {
-                        ((org.bukkit.block.Chest) te).getBlockInventory().clear();
-                    }
-                }
-            }
-            for (Location loc : arena.getPlacedBlocks()) {
-                loc.getBlock().setType(Material.AIR, false);
-            }
-            for (Arena.SavedBlock saved : arena.getBrokenBedBlocks()) {
-                Block b = saved.location.getBlock();
-                b.setTypeIdAndData(saved.typeId, saved.data, false);
-            }
-            for (Entity ent : world.getEntities()) {
-                if (ent instanceof Item) {
-                    ent.remove();
-                }
-            }
-        }
-
         Location lobbySpawn = ArenaManager.getLobbySpawnLocation();
         List<Player> returned = new ArrayList<>();
         for (UUID uuid : new ArrayList<>(arena.getPlayers())) {
@@ -554,6 +525,40 @@ public class GameManager {
                 }
                 LobbyListener.giveLobbyItems(p);
                 returned.add(p);
+            }
+        }
+
+        boolean restoredFromTemplate = arenaManager.hasTemplate(arena.getWorldName())
+                && arenaManager.restoreWorldFromTemplate(arena);
+
+        if (!restoredFromTemplate) {
+            World world = Bukkit.getWorld(arena.getWorldName());
+            if (world != null) {
+                for (Location loc : arena.getOpenedChests()) {
+                    org.bukkit.block.BlockState state = loc.getBlock().getState();
+                    if (state instanceof org.bukkit.block.Chest) {
+                        ((org.bukkit.block.Chest) state).getBlockInventory().clear();
+                    }
+                }
+                for (org.bukkit.Chunk chunk : world.getLoadedChunks()) {
+                    for (org.bukkit.block.BlockState te : chunk.getTileEntities()) {
+                        if (te instanceof org.bukkit.block.Chest) {
+                            ((org.bukkit.block.Chest) te).getBlockInventory().clear();
+                        }
+                    }
+                }
+                for (Location loc : arena.getPlacedBlocks()) {
+                    loc.getBlock().setType(Material.AIR, false);
+                }
+                for (Arena.SavedBlock saved : arena.getBrokenBedBlocks()) {
+                    Block b = saved.location.getBlock();
+                    b.setTypeIdAndData(saved.typeId, saved.data, false);
+                }
+                for (Entity ent : world.getEntities()) {
+                    if (ent instanceof Item) {
+                        ent.remove();
+                    }
+                }
             }
         }
 

@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.io.File;
 import java.sql.Connection;
@@ -13,6 +14,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -20,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.ToIntFunction;
 
 public class StatsManager {
@@ -28,13 +31,17 @@ public class StatsManager {
     public static final int COINS_BED_BREAK = 30;
     public static final int COINS_WIN = 100;
     public static final int COINS_LOSS = -10;
+    private static final long AUTO_SAVE_INTERVAL_TICKS = 20L * 60L;
 
     private final Plugin plugin;
     private final File dbFile;
     private final Map<UUID, PlayerStats> statsMap = new ConcurrentHashMap<>();
     private final Set<UUID> dirtyPlayers = ConcurrentHashMap.newKeySet();
     private final Object dbLock = new Object();
+    private final AtomicBoolean closed = new AtomicBoolean(false);
+    private final Thread shutdownHook;
     private Connection connection;
+    private BukkitTask autoSaveTask;
 
     public StatsManager(Plugin plugin) {
         this.plugin = plugin;
@@ -45,6 +52,22 @@ public class StatsManager {
         initDatabase();
         migrateLegacyYamlIfPresent();
         loadAll();
+
+        this.shutdownHook = new Thread(this::close, "BedWars-Stats-ShutdownHook");
+        Runtime.getRuntime().addShutdownHook(this.shutdownHook);
+    }
+
+    public void startAutoSaveTask() {
+        stopAutoSaveTask();
+        this.autoSaveTask = Bukkit.getScheduler().runTaskTimer(plugin, this::flushDirtyAsync,
+                AUTO_SAVE_INTERVAL_TICKS, AUTO_SAVE_INTERVAL_TICKS);
+    }
+
+    public void stopAutoSaveTask() {
+        if (this.autoSaveTask != null) {
+            this.autoSaveTask.cancel();
+            this.autoSaveTask = null;
+        }
     }
 
     private void initDatabase() {
@@ -52,6 +75,9 @@ public class StatsManager {
             Class.forName("org.sqlite.JDBC");
             this.connection = DriverManager.getConnection("jdbc:sqlite:" + dbFile.getAbsolutePath());
             try (Statement st = connection.createStatement()) {
+                st.execute("PRAGMA journal_mode=WAL");
+                st.execute("PRAGMA synchronous=NORMAL");
+                st.execute("PRAGMA busy_timeout=5000");
                 st.executeUpdate(
                         "CREATE TABLE IF NOT EXISTS player_stats (" +
                                 "uuid TEXT PRIMARY KEY," +
@@ -148,12 +174,32 @@ public class StatsManager {
         }
     }
 
+    public void flushPlayerIfDirtyAsync(UUID uuid) {
+        if (!dirtyPlayers.remove(uuid)) {
+            return;
+        }
+        PlayerStats s = statsMap.get(uuid);
+        if (s == null) {
+            return;
+        }
+        Map<UUID, PlayerStats> single = Collections.singletonMap(uuid, copyOf(s));
+        if (plugin.isEnabled()) {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> writeSnapshot(single));
+        } else {
+            writeSnapshot(single);
+        }
+    }
+
     public void flushDirtyAsync() {
         Map<UUID, PlayerStats> snapshot = takeDirtySnapshot();
         if (snapshot.isEmpty()) {
             return;
         }
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> writeSnapshot(snapshot));
+        if (plugin.isEnabled()) {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> writeSnapshot(snapshot));
+        } else {
+            writeSnapshot(snapshot);
+        }
     }
 
     public void flushDirtySync() {
@@ -173,13 +219,17 @@ public class StatsManager {
         for (UUID uuid : keys) {
             PlayerStats s = statsMap.get(uuid);
             if (s != null) {
-                snapshot.put(uuid, new PlayerStats(
-                        s.getName(), s.getCoins(), s.getWins(), s.getKills(),
-                        s.getDeaths(), s.getGames(), s.getBedsBroken()
-                ));
+                snapshot.put(uuid, copyOf(s));
             }
         }
         return snapshot;
+    }
+
+    private static PlayerStats copyOf(PlayerStats s) {
+        return new PlayerStats(
+                s.getName(), s.getCoins(), s.getWins(), s.getKills(),
+                s.getDeaths(), s.getGames(), s.getBedsBroken()
+        );
     }
 
     private void writeSnapshot(Map<UUID, PlayerStats> snapshot) {
@@ -219,6 +269,10 @@ public class StatsManager {
     }
 
     public void close() {
+        if (!closed.compareAndSet(false, true)) {
+            return;
+        }
+        stopAutoSaveTask();
         flushDirtySync();
         synchronized (dbLock) {
             if (connection != null) {
@@ -228,6 +282,12 @@ public class StatsManager {
                 }
                 connection = null;
             }
+        }
+        try {
+            if (Thread.currentThread() != shutdownHook) {
+                Runtime.getRuntime().removeShutdownHook(shutdownHook);
+            }
+        } catch (IllegalStateException ignored) {
         }
     }
 

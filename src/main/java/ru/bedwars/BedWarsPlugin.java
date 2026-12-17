@@ -18,6 +18,7 @@ import ru.bedwars.listener.ChatListener;
 import ru.bedwars.listener.GameListener;
 import ru.bedwars.listener.LobbyListener;
 import ru.bedwars.listener.MenuListener;
+import ru.bedwars.listener.WorldEnvironmentListener;
 import ru.bedwars.npc.NpcManager;
 import ru.bedwars.scoreboard.ScoreboardManager;
 import ru.bedwars.security.ExploitGuardListener;
@@ -34,16 +35,20 @@ public class BedWarsPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         this.arenaManager = new ArenaManager();
+        this.arenaManager.restoreAllArenaTemplatesOnStartup(getLogger());
         this.statsManager = new StatsManager(this);
+        this.statsManager.startAutoSaveTask();
         this.scoreboardManager = new ScoreboardManager(arenaManager, statsManager);
         this.hologramManager = new HologramManager(this, statsManager);
         this.gameManager = new GameManager(this, arenaManager, statsManager, scoreboardManager);
         this.npcManager = new NpcManager(arenaManager);
 
+        WorldEnvironmentListener worldEnv = new WorldEnvironmentListener();
         World lobby = Bukkit.getWorlds().get(0);
         if (lobby != null) {
             lobby.setSpawnLocation(-1, 179, 25);
         }
+        worldEnv.applyToAllLoadedWorlds();
 
         getServer().getPluginManager().registerEvents(new MenuListener(arenaManager, gameManager), this);
         getServer().getPluginManager().registerEvents(new LobbyListener(arenaManager, scoreboardManager, statsManager), this);
@@ -51,6 +56,7 @@ public class BedWarsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new ChatListener(arenaManager), this);
         getServer().getPluginManager().registerEvents(npcManager, this);
         getServer().getPluginManager().registerEvents(hologramManager, this);
+        getServer().getPluginManager().registerEvents(worldEnv, this);
         getServer().getPluginManager().registerEvents(new ExploitGuardListener(), this);
 
         hologramManager.init();
@@ -66,6 +72,9 @@ public class BedWarsPlugin extends JavaPlugin {
             } else {
                 arena.cancelTask();
             }
+        }
+        if (arenaManager != null) {
+            arenaManager.unloadArenaWorldsWithoutSaving();
         }
         if (hologramManager != null) {
             hologramManager.stopRefreshTask();

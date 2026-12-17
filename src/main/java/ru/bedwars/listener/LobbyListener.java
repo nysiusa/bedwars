@@ -40,6 +40,7 @@ public class LobbyListener implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         arenaManager.leaveArena(event.getPlayer());
+        statsManager.flushPlayerIfDirtyAsync(event.getPlayer().getUniqueId());
     }
 
     public static void giveLobbyItems(Player player) {
