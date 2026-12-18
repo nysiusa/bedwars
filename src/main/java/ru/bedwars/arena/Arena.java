@@ -61,6 +61,7 @@ public class Arena {
     private ArenaState state;
     private int countdownSeconds = 10;
     private int spawnerTicks = 0;
+    private boolean locatorIssued = false;
     private BukkitTask task;
 
     public Arena(String id, String mapName, String modeName, int teamSize, int teamCount, ArenaState state) {
@@ -187,6 +188,24 @@ public class Arena {
 
     public void resetSpawnerTicks() {
         this.spawnerTicks = 0;
+    }
+
+    public boolean isLocatorIssued() {
+        return locatorIssued;
+    }
+
+    public void setLocatorIssued(boolean locatorIssued) {
+        this.locatorIssued = locatorIssued;
+    }
+
+    public int getAliveBedsCount() {
+        int count = 0;
+        for (TeamColor color : teamColors) {
+            if (isBedAlive(color)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     public BukkitTask getTask() {
@@ -429,6 +448,7 @@ public class Arena {
         matchBeds.clear();
         matchCoins.clear();
         spawnerTicks = 0;
+        locatorIssued = false;
         countdownSeconds = 10;
         for (TeamColor color : teamColors) {
             bedAlive.put(color, true);

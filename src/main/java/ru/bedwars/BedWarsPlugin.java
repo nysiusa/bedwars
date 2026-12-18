@@ -11,6 +11,7 @@ import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.game.GameManager;
+import ru.bedwars.game.Messages;
 import ru.bedwars.gui.ArenaSelectorMenu;
 import ru.bedwars.gui.TeamSelectorMenu;
 import ru.bedwars.hologram.HologramManager;
@@ -126,11 +127,17 @@ public class BedWarsPlugin extends JavaPlugin {
             }
             if (args[0].equalsIgnoreCase("leave")) {
                 Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+                boolean wasWaiting = arena != null && arena.getState().isJoinable();
+                boolean wasInGame = arena != null && arena.getState() == ArenaState.INGAME;
                 arenaManager.leaveArena(player);
                 LobbyListener.giveLobbyItems(player);
                 scoreboardManager.update(player);
-                player.sendMessage("§eВы покинули арену.");
-                if (arena != null && arena.getState() == ArenaState.INGAME) {
+                player.sendMessage(Messages.LEFT_ARENA);
+                if (wasWaiting) {
+                    gameManager.broadcast(arena, Messages.playerLeftWaiting(player.getName(), arena.getOnlineCount(), arena.getMaxPlayers()));
+                    gameManager.updateArenaScoreboards(arena);
+                } else if (wasInGame) {
+                    gameManager.broadcast(arena, Messages.playerLeftGame(player.getName()));
                     gameManager.checkWin(arena);
                 }
                 return true;

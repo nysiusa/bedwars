@@ -12,6 +12,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
@@ -27,7 +28,6 @@ import ru.bedwars.stats.StatsManager;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -62,7 +62,6 @@ public class GameManager {
 
         arena.setState(ArenaState.STARTING);
         arena.setCountdownSeconds(10);
-        broadcast(arena, "§eНабрано достаточно игроков! Игра начнётся через §a10 §eсекунд.");
 
         arena.cancelTask();
         arena.setTask(new BukkitRunnable() {
@@ -83,8 +82,8 @@ public class GameManager {
                         }
                     }
                     String reason = arena.getOnlineCount() < arena.getMinPlayersToStart()
-                            ? "§cНедостаточно игроков для старта. Отсчёт отменён."
-                            : "§cВсе игроки находятся в одной команде! Отсчёт остановлен.";
+                            ? Messages.COUNTDOWN_CANCELLED_LEFT
+                            : Messages.PREFIX + "§cВсе игроки находятся в одной команде! Отсчёт остановлен.";
                     broadcast(arena, reason);
                     cancel();
                     return;
@@ -127,6 +126,7 @@ public class GameManager {
 
         arena.setState(ArenaState.INGAME);
         arena.resetSpawnerTicks();
+        arena.setLocatorIssued(false);
         arenaManager.ensureArenaPointsLoaded(arena, world);
 
         for (UUID uuid : new ArrayList<>(arena.getPlayers())) {
@@ -158,16 +158,12 @@ public class GameManager {
             player.setFlying(false);
             safeTeleport(player, spawn);
             player.playSound(spawn, Sound.ENDERDRAGON_GROWL, 0.7f, 1.0f);
-
-            if (team != null) {
-                player.sendMessage("§aИгра началась! Вы играете за команду " + team.getColoredName() + "§a.");
-            } else {
-                player.sendMessage("§aИгра началась!");
-            }
         }
 
         updateArenaScoreboards(arena);
-        broadcast(arena, "§eЗащищайте свою кровать и уничтожьте кровати врагов!");
+        for (String line : Messages.START_BANNER) {
+            broadcast(arena, line);
+        }
 
         arena.cancelTask();
         arena.setTask(new BukkitRunnable() {
@@ -178,6 +174,9 @@ public class GameManager {
                     return;
                 }
                 tickSpawners(arena);
+                if (arena.isLocatorIssued()) {
+                    updateLocators(arena);
+                }
             }
         }.runTaskTimer(plugin, 20L, 20L));
     }
@@ -274,7 +273,7 @@ public class GameManager {
         statsManager.markDirty(breaker.getUniqueId());
 
         breaker.sendMessage("§6+" + StatsManager.COINS_BED_BREAK + " монет §7за разрушение кровати!");
-        broadcast(arena, "§cКровать команды " + ownerTeam.getColoredName() + " §cбыла сломана игроком §f" + breaker.getName() + "§c!");
+        broadcast(arena, Messages.bedBroken(ownerTeam, breaker.getName()));
 
         for (UUID uuid : arena.getPlayers()) {
             Player p = Bukkit.getPlayer(uuid);
@@ -282,6 +281,7 @@ public class GameManager {
                 p.playSound(p.getLocation(), Sound.WITHER_DEATH, 0.8f, 1.0f);
             }
         }
+        checkAndIssueLocators(arena);
         updateArenaScoreboards(arena);
         return true;
     }
@@ -401,6 +401,9 @@ public class GameManager {
                         player.setExp(0.0f);
                         player.sendMessage("§aВы возродились!");
                         player.playSound(player.getLocation(), Sound.LEVEL_UP, 0.7f, 1.3f);
+                        if (arena.isLocatorIssued()) {
+                            giveLocatorCompass(player);
+                        }
                         cancel();
                         return;
                     }
@@ -416,7 +419,7 @@ public class GameManager {
             if (spawn != null && player.getLocation().getY() < 40) {
                 safeTeleport(player, spawn.clone().add(0, 8, 0));
             }
-            broadcast(arena, message + " §c§lФИНАЛЬНОЕ УБИЙСТВО!");
+            broadcast(arena, message);
             player.sendMessage("§cВаша кровать разрушена, вы выбыли из игры!");
             updateArenaScoreboards(arena);
             checkWin(arena);
@@ -449,9 +452,9 @@ public class GameManager {
         arena.cancelTask();
 
         if (winner != null) {
-            broadcast(arena, "§6§lПОБЕДА! §eКоманда " + winner.getColoredName() + " §eпобедила в игре!");
+            broadcast(arena, Messages.PREFIX + "Команда " + winner.getColoredName() + " §fпобедила в игре!");
         } else {
-            broadcast(arena, "§eИгра завершена!");
+            broadcast(arena, Messages.PREFIX + "Игра завершена!");
         }
 
         for (UUID uuid : arena.getPlayers()) {
@@ -481,25 +484,87 @@ public class GameManager {
             public void run() {
                 cleanupAndResetArena(arena);
             }
-        }.runTaskLater(plugin, 100L);
+        }.runTaskLater(plugin, 200L);
     }
 
     private void sendEndSummary(Player p, Arena arena, PlayerStats totalStats) {
         UUID uuid = p.getUniqueId();
-        int kills = arena.getMatchKills(uuid);
-        int deaths = arena.getMatchDeaths(uuid);
-        int beds = arena.getMatchBeds(uuid);
-        int coinsDelta = arena.getMatchCoins(uuid);
-        double kd = deaths == 0 ? kills : ((double) kills / deaths);
-        String kdStr = String.format(Locale.US, "%.2f", kd);
-        String coinsStr = (coinsDelta >= 0 ? "§a+" + coinsDelta : "§c" + coinsDelta);
+        Messages.sendEndSummary(
+                p,
+                arena.getMatchKills(uuid),
+                totalStats.getKills(),
+                arena.getMatchBeds(uuid),
+                totalStats.getBedsBroken(),
+                arena.getMatchDeaths(uuid),
+                totalStats.getCoins(),
+                arena.getMatchCoins(uuid),
+                totalStats.getGames(),
+                totalStats.getWins()
+        );
+    }
 
-        p.sendMessage("§8§m----------------------------------------");
-        p.sendMessage("§a§lИтоги игры §7(" + arena.getMapName() + ")");
-        p.sendMessage("§7Сломано кроватей: §e" + beds);
-        p.sendMessage("§7Убийств: §a" + kills + " §7| Смертей: §c" + deaths + " §7| K/D: §f" + kdStr);
-        p.sendMessage("§7Монеты за игру: " + coinsStr + " §7(Баланс: §e" + totalStats.getCoins() + "§7)");
-        p.sendMessage("§8§m----------------------------------------");
+    private void checkAndIssueLocators(Arena arena) {
+        if (arena.isLocatorIssued() || arena.getState() != ArenaState.INGAME) {
+            return;
+        }
+        if (arena.getAliveBedsCount() > 1) {
+            return;
+        }
+        arena.setLocatorIssued(true);
+        for (UUID uuid : arena.getPlayers()) {
+            if (!arena.isAlivePlayer(uuid)) {
+                continue;
+            }
+            Player p = Bukkit.getPlayer(uuid);
+            if (p != null && p.isOnline()) {
+                giveLocatorCompass(p);
+                p.sendMessage(Messages.LOCATOR_GIVEN);
+            }
+        }
+        updateLocators(arena);
+    }
+
+    public static void giveLocatorCompass(Player player) {
+        ItemStack compass = new ItemStack(Material.COMPASS);
+        ItemMeta meta = compass.getItemMeta();
+        meta.setDisplayName(Messages.LOCATOR_ITEM_NAME);
+        compass.setItemMeta(meta);
+        player.getInventory().addItem(compass);
+    }
+
+    private void updateLocators(Arena arena) {
+        for (UUID uuid : arena.getPlayers()) {
+            if (!arena.isAlivePlayer(uuid)) {
+                continue;
+            }
+            Player p = Bukkit.getPlayer(uuid);
+            if (p == null || !p.isOnline()) {
+                continue;
+            }
+            TeamColor myTeam = arena.getPlayerTeam(uuid);
+            Player nearest = null;
+            double bestDistSq = Double.MAX_VALUE;
+            for (UUID otherUuid : arena.getPlayers()) {
+                if (otherUuid.equals(uuid) || !arena.isAlivePlayer(otherUuid)) {
+                    continue;
+                }
+                if (myTeam != null && myTeam == arena.getPlayerTeam(otherUuid)) {
+                    continue;
+                }
+                Player other = Bukkit.getPlayer(otherUuid);
+                if (other == null || !other.isOnline() || !p.getWorld().equals(other.getWorld())) {
+                    continue;
+                }
+                double distSq = p.getLocation().distanceSquared(other.getLocation());
+                if (distSq < bestDistSq) {
+                    bestDistSq = distSq;
+                    nearest = other;
+                }
+            }
+            if (nearest != null) {
+                p.setCompassTarget(nearest.getLocation());
+            }
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -524,6 +589,7 @@ public class GameManager {
                     safeTeleport(p, lobbySpawn);
                 }
                 LobbyListener.giveLobbyItems(p);
+                p.sendMessage(Messages.LEFT_ARENA);
                 returned.add(p);
             }
         }

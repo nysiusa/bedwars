@@ -59,12 +59,12 @@ public class ChatListener implements Listener {
             }
             event.setMessage(trimmed);
             filterRecipientsToArena(event, arena);
-            String color = team != null ? team.getChatColor().toString() : "§f";
-            event.setFormat("§6[Всем] " + color + "%1$s§7: §f%2$s");
+            String teamTag = team != null ? ("§7[" + team.getColoredName() + "§7] " + team.getChatColor()) : "§f";
+            event.setFormat("§6Всем §8| " + teamTag + "%1$s§7: §f%2$s");
         } else {
             filterRecipientsToTeam(event, arena, team);
-            String prefix = team != null ? (team.getChatColor() + "[Команда] ") : "§7";
-            event.setFormat(prefix + "%1$s§7: §f%2$s");
+            String teamTag = team != null ? ("§7[" + team.getColoredName() + "§7] " + team.getChatColor()) : "§7";
+            event.setFormat(teamTag + "%1$s§7: §f%2$s");
         }
     }
 

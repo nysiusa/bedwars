@@ -8,6 +8,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import ru.bedwars.arena.TeamColor;
+import ru.bedwars.game.Messages;
 
 import java.util.Arrays;
 
@@ -67,7 +68,7 @@ public final class ShopMenu {
     public static void handleShopClick(Player player, int rawSlot, TeamColor teamColor) {
         if (rawSlot == WOOL_SLOT) {
             if (!takeResource(player, Material.IRON_INGOT, 4)) {
-                player.sendMessage("§cНедостаточно ресурсов! Нужно: §f4 Железа");
+                player.sendMessage(Messages.NO_RESOURCES);
                 player.playSound(player.getLocation(), Sound.VILLAGER_NO, 1.0f, 1.0f);
                 return;
             }
@@ -79,7 +80,7 @@ public final class ShopMenu {
 
         if (rawSlot == SWORD_SLOT) {
             if (!takeResource(player, Material.GOLD_INGOT, 2)) {
-                player.sendMessage("§cНедостаточно ресурсов! Нужно: §62 Золота");
+                player.sendMessage(Messages.NO_RESOURCES);
                 player.playSound(player.getLocation(), Sound.VILLAGER_NO, 1.0f, 1.0f);
                 return;
             }

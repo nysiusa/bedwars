@@ -37,9 +37,8 @@ public class LobbyListener implements Listener {
         scoreboardManager.update(player);
     }
 
-    @EventHandler
+    @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
-        arenaManager.leaveArena(event.getPlayer());
         statsManager.flushPlayerIfDirtyAsync(event.getPlayer().getUniqueId());
     }
 

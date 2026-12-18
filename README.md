@@ -49,7 +49,8 @@ src/main/java/ru/bedwars/
 │   ├── TeamColor.java              # Team colors, chat prefixes & wool data
 │   └── VoidChunkGenerator.java     # Empty chunk generator for floating islands
 ├── game/
-│   └── GameManager.java            # Countdown, spawner loop, death/respawn & reset
+│   ├── GameManager.java            # Countdown, spawner loop, locator, death/respawn & reset
+│   └── Messages.java               # Chat formatting, randomized kill/void messages & end summary
 ├── gui/
 │   ├── ArenaSelectorMenu.java      # 54-slot arena selector GUI
 │   ├── TeamSelectorMenu.java       # 18-slot team selector GUI

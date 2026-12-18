@@ -29,6 +29,7 @@ import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
 import ru.bedwars.game.GameManager;
+import ru.bedwars.game.Messages;
 
 import java.util.Iterator;
 import java.util.Map;
@@ -182,14 +183,32 @@ public class GameListener implements Listener {
             return;
         }
         Material type = event.getClickedBlock().getType();
-        if (type != Material.CHEST && type != Material.TRAPPED_CHEST && type != Material.ENDER_CHEST) {
+        Player player = event.getPlayer();
+        Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+
+        boolean isContainer = type == Material.CHEST || type == Material.TRAPPED_CHEST || type == Material.ENDER_CHEST;
+        boolean isBlockedInteract = type == Material.FURNACE || type == Material.BURNING_FURNACE
+                || type == Material.WORKBENCH || type == Material.ANVIL
+                || type == Material.ENCHANTMENT_TABLE || type == Material.DISPENSER
+                || type == Material.DROPPER || type == Material.HOPPER
+                || type == Material.BREWING_STAND || type == Material.TRAP_DOOR
+                || type == Material.IRON_TRAPDOOR || type == Material.FENCE_GATE;
+
+        if (!isContainer && !isBlockedInteract) {
             return;
         }
 
-        Player player = event.getPlayer();
-        Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
         if (arena == null || arena.getState() != ArenaState.INGAME || !arena.isAlivePlayer(player.getUniqueId())) {
             event.setCancelled(true);
+            if (arena != null && arena.getState() == ArenaState.INGAME) {
+                player.sendMessage(Messages.CANNOT_INTERACT);
+            }
+            return;
+        }
+
+        if (isBlockedInteract) {
+            event.setCancelled(true);
+            player.sendMessage(Messages.CANNOT_INTERACT);
             return;
         }
 
@@ -275,9 +294,15 @@ public class GameListener implements Listener {
             event.setCancelled(true);
             UUID killerUuid = getRecentKiller(victim.getUniqueId());
             Player killer = killerUuid != null ? org.bukkit.Bukkit.getPlayer(killerUuid) : null;
-            String msg = killer != null
-                    ? "§f" + victim.getName() + " §7был убит игроком §f" + killer.getName() + "§7."
-                    : "§f" + victim.getName() + " §7погиб.";
+            String killerName = killer != null ? killer.getName() : null;
+            String msg;
+            if (event.getCause() == EntityDamageEvent.DamageCause.VOID) {
+                msg = Messages.voidDeath(victim.getName(), killerName);
+            } else if (event.getCause() == EntityDamageEvent.DamageCause.FALL) {
+                msg = Messages.fallDeath(victim.getName(), killerName);
+            } else {
+                msg = Messages.pvpDeath(victim.getName(), killerName);
+            }
             clearLastDamager(victim.getUniqueId());
             gameManager.handlePlayerDeath(victim, arena, killerUuid, msg);
         }
@@ -296,9 +321,7 @@ public class GameListener implements Listener {
         if (event.getTo() != null && event.getTo().getY() < VOID_Y_THRESHOLD) {
             UUID killerUuid = getRecentKiller(player.getUniqueId());
             Player killer = killerUuid != null ? org.bukkit.Bukkit.getPlayer(killerUuid) : null;
-            String msg = killer != null
-                    ? "§f" + player.getName() + " §7упал в бездну от руки §f" + killer.getName() + "§7."
-                    : "§f" + player.getName() + " §7упал в бездну.";
+            String msg = Messages.voidDeath(player.getName(), killer != null ? killer.getName() : null);
             clearLastDamager(player.getUniqueId());
             gameManager.handlePlayerDeath(player, arena, killerUuid, msg);
         }
@@ -312,14 +335,15 @@ public class GameListener implements Listener {
         clearLastDamager(uuid);
         Arena arena = arenaManager.getPlayerArena(uuid);
         if (arena != null) {
+            boolean wasWaiting = arena.getState().isJoinable();
             boolean wasInGame = (arena.getState() == ArenaState.INGAME);
             arenaManager.leaveArena(player);
             if (wasInGame) {
-                gameManager.broadcast(arena, "§f" + player.getName() + " §7покинул игру.");
+                gameManager.broadcast(arena, Messages.playerLeftGame(player.getName()));
                 gameManager.checkWin(arena);
-            } else {
+            } else if (wasWaiting) {
+                gameManager.broadcast(arena, Messages.playerLeftWaiting(player.getName(), arena.getOnlineCount(), arena.getMaxPlayers()));
                 gameManager.updateArenaScoreboards(arena);
-                gameManager.checkStartCountdown(arena);
             }
         } else {
             player.getInventory().clear();
