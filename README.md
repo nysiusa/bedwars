@@ -14,10 +14,11 @@ A lightweight, custom-built **BedWars** plugin for **PaperSpigot 1.8.8** (suppor
 - **Match Lifecycle & Mechanics**
   - **10-second countdown** with XP bar progress and countdown sounds (automatically cancels if players drop below minimum or all players are in the same team).
   - **Resource Spawners:** drops 1 Iron Ingot every second and 1 Gold Ingot every 5th second; if one or more alive players stand on the spawner, resources are delivered directly to each standing player's inventory without dropping items on the ground.
-  - **Beds, Death & Respawn:**
+  - **Beds, Death, Ghost Mode & Respawn:**
     - Protects original map blocks, team spawns, spawners, and your own bed.
-    - Intercepts lethal hits and void falls (`Y < 30`): 5-second spectator respawn while your bed is alive, or final elimination once your bed is broken.
-    - Transfers victim's resources (`IRON_INGOT`, `GOLD_INGOT`, `DIAMOND`, `EMERALD`) and bought swords to the killer.
+    - Intercepts lethal hits and void falls (`Y < 30`) without switching to `SPECTATOR` mode: dead players enter an invisible, non-colliding flying ghost state immediately (`setFlying(true)`), with a **5-second Title countdown** while their bed is alive or permanent ghost mode once eliminated.
+    - Preserves **armor and shears** across respawns; transfers victim's resources (`IRON_INGOT`, `GOLD_INGOT`, `DIAMOND`, `EMERALD`) and bought swords to the killer.
+    - All tools, weapons, bows, and armor use native **`Unbreakable:1b` NBT** (`ItemUtil`) so neither client nor server wastes ticks processing item durability.
   - **Crash-Safe Arena Rollback & Environment Protection:**
     - Template-based world reset (`templates/<worldName>`) on server startup and after every match, plus `autoSave=false` and `save=false` unloads so maps stay clean even after a hard crash.
     - Prevents farmland trampling (`SOIL`), leaf decay, fire spread, rain/thunder, and hostile/ambient mob spawning (`Difficulty.PEACEFUL`).
@@ -72,6 +73,9 @@ src/main/java/ru/bedwars/
 └── stats/
     ├── PlayerStats.java            # Per-player stats model
     └── StatsManager.java           # SQLite persistence (bedwars.db), top queries & coins
+└── util/
+    ├── ItemUtil.java               # Native Unbreakable:1b NBT helper
+    └── TitleUtil.java              # 1.8.8 NMS Title/Subtitle packet helper
 ```
 
 ---

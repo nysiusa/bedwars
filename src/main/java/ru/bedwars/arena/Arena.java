@@ -1,8 +1,11 @@
 package ru.bedwars.arena;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
+import ru.bedwars.util.ItemUtil;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,6 +60,8 @@ public class Arena {
     private final Map<UUID, Integer> matchDeaths = new java.util.HashMap<>();
     private final Map<UUID, Integer> matchBeds = new java.util.HashMap<>();
     private final Map<UUID, Integer> matchCoins = new java.util.HashMap<>();
+    private final Map<UUID, ItemStack[]> savedArmor = new java.util.HashMap<>();
+    private final Map<UUID, ItemStack> savedShears = new java.util.HashMap<>();
 
     private ArenaState state;
     private int countdownSeconds = 10;
@@ -288,6 +293,48 @@ public class Arena {
         return players.contains(uuid) && !spectators.contains(uuid);
     }
 
+    public boolean isGhost(UUID uuid) {
+        return spectators.contains(uuid) || respawning.contains(uuid);
+    }
+
+    public void saveGearForRespawn(Player player) {
+        UUID uuid = player.getUniqueId();
+        ItemStack[] armor = player.getInventory().getArmorContents();
+        ItemStack[] armorCopy = new ItemStack[armor.length];
+        for (int i = 0; i < armor.length; i++) {
+            if (armor[i] != null && armor[i].getType() != Material.AIR) {
+                armorCopy[i] = ItemUtil.makeUnbreakable(armor[i].clone());
+            }
+        }
+        savedArmor.put(uuid, armorCopy);
+
+        ItemStack foundShears = null;
+        for (ItemStack item : player.getInventory().getContents()) {
+            if (item != null && item.getType() == Material.SHEARS) {
+                foundShears = ItemUtil.makeUnbreakable(item.clone());
+                foundShears.setAmount(1);
+                break;
+            }
+        }
+        if (foundShears != null) {
+            savedShears.put(uuid, foundShears);
+        } else {
+            savedShears.remove(uuid);
+        }
+    }
+
+    public void restoreGearOnRespawn(Player player) {
+        UUID uuid = player.getUniqueId();
+        ItemStack[] armor = savedArmor.remove(uuid);
+        if (armor != null) {
+            player.getInventory().setArmorContents(armor);
+        }
+        ItemStack shears = savedShears.remove(uuid);
+        if (shears != null) {
+            player.getInventory().addItem(ItemUtil.makeUnbreakable(shears));
+        }
+    }
+
     public int getAliveTeamCount(TeamColor color) {
         List<UUID> list = teams.get(color);
         if (list == null) {
@@ -366,6 +413,8 @@ public class Arena {
         playerNames.remove(uuid);
         spectators.remove(uuid);
         respawning.remove(uuid);
+        savedArmor.remove(uuid);
+        savedShears.remove(uuid);
         for (List<UUID> list : teams.values()) {
             list.remove(uuid);
         }
@@ -447,6 +496,8 @@ public class Arena {
         matchDeaths.clear();
         matchBeds.clear();
         matchCoins.clear();
+        savedArmor.clear();
+        savedShears.clear();
         spawnerTicks = 0;
         locatorIssued = false;
         countdownSeconds = 10;

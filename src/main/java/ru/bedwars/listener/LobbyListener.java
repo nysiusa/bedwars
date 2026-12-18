@@ -28,6 +28,7 @@ public class LobbyListener implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
+        GameManager.exitGhostMode(player);
         statsManager.updateName(player.getUniqueId(), player.getName());
         Location lobbySpawn = ArenaManager.getLobbySpawnLocation();
         if (lobbySpawn != null) {

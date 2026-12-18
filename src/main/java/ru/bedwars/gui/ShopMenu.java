@@ -9,6 +9,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import ru.bedwars.arena.TeamColor;
 import ru.bedwars.game.Messages;
+import ru.bedwars.util.ItemUtil;
 
 import java.util.Arrays;
 
@@ -37,7 +38,7 @@ public final class ShopMenu {
         wool.setItemMeta(woolMeta);
         inv.setItem(WOOL_SLOT, wool);
 
-        ItemStack sword = new ItemStack(Material.STONE_SWORD, 1);
+        ItemStack sword = ItemUtil.makeUnbreakable(new ItemStack(Material.STONE_SWORD, 1));
         ItemMeta swordMeta = sword.getItemMeta();
         swordMeta.setDisplayName("§fКаменный меч");
         swordMeta.setLore(Arrays.asList(
@@ -84,7 +85,7 @@ public final class ShopMenu {
                 player.playSound(player.getLocation(), Sound.VILLAGER_NO, 1.0f, 1.0f);
                 return;
             }
-            player.getInventory().addItem(new ItemStack(Material.STONE_SWORD, 1));
+            player.getInventory().addItem(ItemUtil.makeUnbreakable(new ItemStack(Material.STONE_SWORD, 1)));
             player.playSound(player.getLocation(), Sound.ORB_PICKUP, 1.0f, 1.2f);
         }
     }

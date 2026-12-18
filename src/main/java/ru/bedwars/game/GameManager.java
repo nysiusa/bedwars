@@ -14,6 +14,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 import ru.bedwars.arena.Arena;
@@ -21,9 +23,11 @@ import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
 import ru.bedwars.listener.LobbyListener;
+import ru.bedwars.listener.MenuListener;
 import ru.bedwars.scoreboard.ScoreboardManager;
 import ru.bedwars.stats.PlayerStats;
 import ru.bedwars.stats.StatsManager;
+import ru.bedwars.util.TitleUtil;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -144,6 +148,7 @@ public class GameManager {
                 spawn = new Location(world, arena.getDefaultSpawnX() + 0.5, 65.0, arena.getDefaultSpawnZ() + 0.5);
             }
 
+            exitGhostMode(player);
             player.getInventory().clear();
             player.getInventory().setArmorContents(null);
             player.getEnderChest().clear();
@@ -337,6 +342,13 @@ public class GameManager {
             }
         }
 
+        TeamColor team = arena.getPlayerTeam(uuid);
+        boolean canRespawn = team != null && arena.isBedAlive(team);
+
+        if (canRespawn) {
+            arena.saveGearForRespawn(player);
+        }
+
         player.getInventory().clear();
         player.getInventory().setArmorContents(null);
         player.setHealth(player.getMaxHealth());
@@ -346,9 +358,6 @@ public class GameManager {
         arena.addMatchDeath(uuid);
         statsManager.get(uuid).incrementDeaths();
         statsManager.markDirty(uuid);
-
-        TeamColor team = arena.getPlayerTeam(uuid);
-        boolean canRespawn = team != null && arena.isBedAlive(team);
 
         if (killerUuid != null && !killerUuid.equals(uuid) && arena.hasPlayer(killerUuid)) {
             int reward = canRespawn ? StatsManager.COINS_KILL : StatsManager.COINS_FINAL_KILL;
@@ -367,14 +376,7 @@ public class GameManager {
 
         if (canRespawn) {
             arena.getRespawning().add(uuid);
-            player.setGameMode(GameMode.SPECTATOR);
-            Location up = player.getLocation();
-            if (up.getY() < 40) {
-                Location spawn = arena.getTeamSpawn(team);
-                if (spawn != null) {
-                    safeTeleport(player, spawn.clone().add(0, 8, 0));
-                }
-            }
+            enterGhostMode(player, arena, team, false);
             broadcast(arena, message);
             updateArenaScoreboards(arena);
 
@@ -390,6 +392,7 @@ public class GameManager {
                     }
                     if (left <= 0) {
                         arena.getRespawning().remove(uuid);
+                        exitGhostMode(player);
                         Location spawn = arena.getTeamSpawn(team);
                         if (spawn != null) {
                             safeTeleport(player, spawn);
@@ -397,9 +400,11 @@ public class GameManager {
                         player.setGameMode(GameMode.SURVIVAL);
                         player.setHealth(player.getMaxHealth());
                         player.setFoodLevel(20);
+                        player.setSaturation(20.0f);
                         player.setLevel(0);
                         player.setExp(0.0f);
-                        player.sendMessage("§aВы возродились!");
+                        arena.restoreGearOnRespawn(player);
+                        TitleUtil.sendTitle(player, "§a§lВЫ ВОЗРОДИЛИСЬ!", "", 0, 20, 10);
                         player.playSound(player.getLocation(), Sound.LEVEL_UP, 0.7f, 1.3f);
                         if (arena.isLocatorIssued()) {
                             giveLocatorCompass(player);
@@ -408,18 +413,15 @@ public class GameManager {
                         return;
                     }
                     player.setLevel(left);
-                    player.sendMessage("§eВы возродитесь через §c" + left + " §eсек.");
+                    TitleUtil.sendTitle(player, "§c§lВЫ ПОГИБЛИ!", "§eВозрождение через §c" + left + " §eсек.", 0, 25, 5);
                     left--;
                 }
             }.runTaskTimer(plugin, 0L, 20L);
         } else {
             arena.getSpectators().add(uuid);
-            player.setGameMode(GameMode.SPECTATOR);
-            Location spawn = team != null ? arena.getTeamSpawn(team) : null;
-            if (spawn != null && player.getLocation().getY() < 40) {
-                safeTeleport(player, spawn.clone().add(0, 8, 0));
-            }
+            enterGhostMode(player, arena, team, true);
             broadcast(arena, message);
+            TitleUtil.sendTitle(player, "§c§lВЫ ВЫБЫЛИ!", "§7Ваша кровать была разрушена", 5, 60, 15);
             player.sendMessage("§cВаша кровать разрушена, вы выбыли из игры!");
             updateArenaScoreboards(arena);
             checkWin(arena);
@@ -575,6 +577,7 @@ public class GameManager {
             arenaManager.clearPlayerArena(uuid);
             Player p = Bukkit.getPlayer(uuid);
             if (p != null && p.isOnline()) {
+                exitGhostMode(p);
                 p.getInventory().clear();
                 p.getInventory().setArmorContents(null);
                 p.getEnderChest().clear();
@@ -686,6 +689,81 @@ public class GameManager {
         if (!parts.isEmpty()) {
             killer.sendMessage("§7Ресурсы игрока §f" + victim.getName() + "§7: " + String.join("§7, ", parts));
         }
+    }
+
+    private void enterGhostMode(Player player, Arena arena, TeamColor team, boolean permanentSpectator) {
+        UUID uuid = player.getUniqueId();
+        player.setGameMode(GameMode.SURVIVAL);
+        player.getInventory().clear();
+        player.getInventory().setArmorContents(null);
+        player.setHealth(player.getMaxHealth());
+        player.setFoodLevel(20);
+        player.setSaturation(20.0f);
+        player.setFireTicks(0);
+
+        player.spigot().setCollidesWithEntities(false);
+        player.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, Integer.MAX_VALUE, 0, false, false), true);
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            if (!other.equals(player)) {
+                other.hidePlayer(player);
+            }
+        }
+
+        Location loc = player.getLocation();
+        if (loc.getY() < 40.0) {
+            Location spawn = team != null ? arena.getTeamSpawn(team) : null;
+            if (spawn != null) {
+                safeTeleport(player, spawn.clone().add(0.0, 8.0, 0.0));
+            } else {
+                World world = Bukkit.getWorld(arena.getWorldName());
+                if (world != null) {
+                    safeTeleport(player, new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ()));
+                }
+            }
+        } else {
+            Location lifted = loc.clone().add(0.0, 0.5, 0.0);
+            if (lifted.getBlock().getType() == Material.AIR) {
+                safeTeleport(player, lifted);
+            }
+        }
+
+        player.setAllowFlight(true);
+        player.setFlying(true);
+
+        if (permanentSpectator) {
+            ItemStack leaveBed = new ItemStack(Material.BED);
+            ItemMeta bedMeta = leaveBed.getItemMeta();
+            bedMeta.setDisplayName(MenuListener.LEAVE_BED_NAME);
+            leaveBed.setItemMeta(bedMeta);
+            player.getInventory().setItem(8, leaveBed);
+        }
+
+        if (plugin.isEnabled()) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (player.isOnline() && arena.isGhost(uuid)) {
+                    player.setAllowFlight(true);
+                    player.setFlying(true);
+                }
+            }, 1L);
+        }
+    }
+
+    public static void exitGhostMode(Player player) {
+        if (player == null) {
+            return;
+        }
+        player.removePotionEffect(PotionEffectType.INVISIBILITY);
+        player.spigot().setCollidesWithEntities(true);
+        for (Player other : Bukkit.getOnlinePlayers()) {
+            if (!other.equals(player)) {
+                other.showPlayer(player);
+            }
+        }
+        if (player.getGameMode() != GameMode.CREATIVE) {
+            player.setFlying(false);
+            player.setAllowFlight(false);
+        }
+        TitleUtil.clearTitle(player);
     }
 
     public static void safeTeleport(Player player, Location loc) {

@@ -7,6 +7,7 @@ import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.entity.Player;
+import ru.bedwars.game.GameManager;
 
 import java.io.File;
 import java.io.IOException;
@@ -118,6 +119,7 @@ public class ArenaManager {
         Arena current = playerArenas.remove(uuid);
         if (current != null) {
             current.removePlayer(uuid);
+            GameManager.exitGhostMode(player);
             player.getInventory().clear();
             player.getInventory().setArmorContents(null);
             player.getEnderChest().clear();

@@ -63,6 +63,10 @@ public class NpcManager implements Listener {
         }
         event.setCancelled(true);
         Player player = event.getPlayer();
+        Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+        if (arena != null && arena.isGhost(player.getUniqueId())) {
+            return;
+        }
         Villager villager = (Villager) entity;
 
         String rawName = villager.getCustomName() != null ? ChatColor.stripColor(villager.getCustomName()) : "";
@@ -74,7 +78,6 @@ public class NpcManager implements Listener {
             return;
         }
 
-        Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
         TeamColor color = arena != null ? arena.getPlayerTeam(player.getUniqueId()) : null;
         player.openInventory(ShopMenu.createShop(color));
     }

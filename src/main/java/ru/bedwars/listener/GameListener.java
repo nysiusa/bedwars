@@ -21,7 +21,9 @@ import org.bukkit.event.entity.EntityInteractEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemDamageEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerPickupItemEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import ru.bedwars.arena.Arena;
@@ -30,6 +32,7 @@ import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
 import ru.bedwars.game.GameManager;
 import ru.bedwars.game.Messages;
+import ru.bedwars.util.ItemUtil;
 
 import java.util.Iterator;
 import java.util.Map;
@@ -69,7 +72,7 @@ public class GameListener implements Listener {
             return;
         }
 
-        if (!arena.isAlivePlayer(player.getUniqueId())) {
+        if (!arena.isAlivePlayer(player.getUniqueId()) || arena.isGhost(player.getUniqueId())) {
             event.setCancelled(true);
             return;
         }
@@ -115,7 +118,7 @@ public class GameListener implements Listener {
             return;
         }
 
-        if (arena.getState() != ArenaState.INGAME || !arena.isAlivePlayer(player.getUniqueId())) {
+        if (arena.getState() != ArenaState.INGAME || !arena.isAlivePlayer(player.getUniqueId()) || arena.isGhost(player.getUniqueId())) {
             event.setCancelled(true);
             return;
         }
@@ -198,9 +201,9 @@ public class GameListener implements Listener {
             return;
         }
 
-        if (arena == null || arena.getState() != ArenaState.INGAME || !arena.isAlivePlayer(player.getUniqueId())) {
+        if (arena == null || arena.getState() != ArenaState.INGAME || !arena.isAlivePlayer(player.getUniqueId()) || arena.isGhost(player.getUniqueId())) {
             event.setCancelled(true);
-            if (arena != null && arena.getState() == ArenaState.INGAME) {
+            if (arena != null && arena.getState() == ArenaState.INGAME && !arena.isGhost(player.getUniqueId())) {
                 player.sendMessage(Messages.CANNOT_INTERACT);
             }
             return;
@@ -224,7 +227,7 @@ public class GameListener implements Listener {
         }
         Player player = (Player) event.getEntity();
         Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
-        if (arena == null || arena.getState() != ArenaState.INGAME) {
+        if (arena == null || arena.getState() != ArenaState.INGAME || arena.isGhost(player.getUniqueId())) {
             event.setCancelled(true);
             player.setFoodLevel(20);
         }
@@ -234,11 +237,28 @@ public class GameListener implements Listener {
     public void onDrop(PlayerDropItemEvent event) {
         Player player = event.getPlayer();
         Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
-        if (arena == null || arena.getState() != ArenaState.INGAME) {
+        if (arena == null || arena.getState() != ArenaState.INGAME || arena.isGhost(player.getUniqueId())) {
             if (player.getGameMode() != GameMode.CREATIVE) {
                 event.setCancelled(true);
             }
         }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onPickupItem(PlayerPickupItemEvent event) {
+        Player player = event.getPlayer();
+        Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+        if (arena == null || arena.getState() != ArenaState.INGAME || arena.isGhost(player.getUniqueId())) {
+            if (player.getGameMode() != GameMode.CREATIVE) {
+                event.setCancelled(true);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onItemDamage(PlayerItemDamageEvent event) {
+        event.setCancelled(true);
+        ItemUtil.makeUnbreakable(event.getItem());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -270,7 +290,7 @@ public class GameListener implements Listener {
             }
         }
 
-        if (!arena.isAlivePlayer(victim.getUniqueId()) || arena.getRespawning().contains(victim.getUniqueId())) {
+        if (!arena.isAlivePlayer(victim.getUniqueId()) || arena.isGhost(victim.getUniqueId())) {
             event.setCancelled(true);
             return;
         }
@@ -279,6 +299,10 @@ public class GameListener implements Listener {
             EntityDamageByEntityEvent byEntity = (EntityDamageByEntityEvent) event;
             if (byEntity.getDamager() instanceof Player) {
                 Player damager = (Player) byEntity.getDamager();
+                if (arena.isGhost(damager.getUniqueId())) {
+                    event.setCancelled(true);
+                    return;
+                }
                 TeamColor victimTeam = arena.getPlayerTeam(victim.getUniqueId());
                 TeamColor damagerTeam = arena.getPlayerTeam(damager.getUniqueId());
                 if (victimTeam != null && victimTeam == damagerTeam) {
@@ -315,7 +339,13 @@ public class GameListener implements Listener {
         if (arena == null || arena.getState() != ArenaState.INGAME) {
             return;
         }
-        if (!arena.isAlivePlayer(player.getUniqueId()) || arena.getRespawning().contains(player.getUniqueId())) {
+        if (arena.isGhost(player.getUniqueId())) {
+            if (event.getTo() != null && event.getTo().getY() < 10.0) {
+                Location safe = new Location(player.getWorld(), arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ());
+                GameManager.safeTeleport(player, safe);
+                player.setAllowFlight(true);
+                player.setFlying(true);
+            }
             return;
         }
         if (event.getTo() != null && event.getTo().getY() < VOID_Y_THRESHOLD) {
