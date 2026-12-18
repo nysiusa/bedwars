@@ -22,8 +22,10 @@ import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
+import ru.bedwars.config.ConfigManager;
 import ru.bedwars.listener.LobbyListener;
 import ru.bedwars.listener.MenuListener;
+import ru.bedwars.npc.NpcManager;
 import ru.bedwars.scoreboard.ScoreboardManager;
 import ru.bedwars.stats.PlayerStats;
 import ru.bedwars.stats.StatsManager;
@@ -44,13 +46,17 @@ public class GameManager {
     private final ArenaManager arenaManager;
     private final StatsManager statsManager;
     private final ScoreboardManager scoreboardManager;
+    private final ConfigManager configManager;
+    private final NpcManager npcManager;
 
     public GameManager(Plugin plugin, ArenaManager arenaManager, StatsManager statsManager,
-                       ScoreboardManager scoreboardManager) {
+                       ScoreboardManager scoreboardManager, ConfigManager configManager, NpcManager npcManager) {
         this.plugin = plugin;
         this.arenaManager = arenaManager;
         this.statsManager = statsManager;
         this.scoreboardManager = scoreboardManager;
+        this.configManager = configManager;
+        this.npcManager = npcManager;
     }
 
     public void checkStartCountdown(Arena arena) {
@@ -64,8 +70,9 @@ public class GameManager {
             return;
         }
 
+        int initialCountdown = configManager.getCountdownSeconds();
         arena.setState(ArenaState.STARTING);
-        arena.setCountdownSeconds(10);
+        arena.setCountdownSeconds(initialCountdown);
 
         arena.cancelTask();
         arena.setTask(new BukkitRunnable() {
@@ -77,7 +84,7 @@ public class GameManager {
                 }
                 if (!arena.canStartWithCurrentTeams()) {
                     arena.setState(ArenaState.WAITING);
-                    arena.setCountdownSeconds(10);
+                    arena.setCountdownSeconds(configManager.getCountdownSeconds());
                     for (UUID uuid : arena.getPlayers()) {
                         Player p = Bukkit.getPlayer(uuid);
                         if (p != null) {
@@ -94,11 +101,12 @@ public class GameManager {
                 }
 
                 int sec = arena.getCountdownSeconds();
+                int total = Math.max(1, configManager.getCountdownSeconds());
                 for (UUID uuid : arena.getPlayers()) {
                     Player p = Bukkit.getPlayer(uuid);
                     if (p != null) {
                         p.setLevel(sec);
-                        p.setExp(Math.max(0.0f, Math.min(1.0f, sec / 10.0f)));
+                        p.setExp(Math.max(0.0f, Math.min(1.0f, (float) sec / total)));
                         if (sec > 0) {
                             p.playSound(p.getLocation(), Sound.NOTE_PLING, 1.0f, sec <= 3 ? 1.5f : 1.0f);
                         }
@@ -132,6 +140,7 @@ public class GameManager {
         arena.resetSpawnerTicks();
         arena.setLocatorIssued(false);
         arenaManager.ensureArenaPointsLoaded(arena, world);
+        npcManager.spawnArenaNpcs(arena, world);
 
         for (UUID uuid : new ArrayList<>(arena.getPlayers())) {
             Player player = Bukkit.getPlayer(uuid);
@@ -188,8 +197,28 @@ public class GameManager {
 
     private void tickSpawners(Arena arena) {
         int tick = arena.incrementAndGetSpawnerTicks();
-        boolean dropGold = (tick % 5 == 0);
+        int ironInterval = configManager.getBaseIronIntervalSec();
+        int goldEvery = configManager.getBaseGoldEveryIronTicks();
+        int baseMaxItems = configManager.getBaseMaxGroundItems();
 
+        if (tick % ironInterval == 0) {
+            int ironCycle = tick / ironInterval;
+            boolean dropGold = (ironCycle % goldEvery == 0);
+            tickBaseSpawners(arena, dropGold, baseMaxItems);
+        }
+
+        int diamondInterval = configManager.getDiamondIntervalSec();
+        if (tick % diamondInterval == 0) {
+            tickResourceSpawners(arena.getDiamondSpawners(), Material.DIAMOND, configManager.getDiamondMaxGroundItems());
+        }
+
+        int emeraldInterval = configManager.getEmeraldIntervalSec();
+        if (tick % emeraldInterval == 0) {
+            tickResourceSpawners(arena.getEmeraldSpawners(), Material.EMERALD, configManager.getEmeraldMaxGroundItems());
+        }
+    }
+
+    private void tickBaseSpawners(Arena arena, boolean dropGold, int maxGroundItems) {
         for (Location spawner : arena.getSpawners()) {
             World world = spawner.getWorld();
             if (world == null) {
@@ -231,7 +260,7 @@ public class GameManager {
                         nearbyItems += ((Item) ent).getItemStack().getAmount();
                     }
                 }
-                if (nearbyItems < 48) {
+                if (nearbyItems < maxGroundItems) {
                     Item iron = world.dropItem(dropLoc, new ItemStack(Material.IRON_INGOT, 1));
                     iron.setVelocity(new Vector(0, 0.08, 0));
                     if (dropGold) {
@@ -239,6 +268,31 @@ public class GameManager {
                         gold.setVelocity(new Vector(0, 0.08, 0));
                     }
                 }
+            }
+        }
+    }
+
+    private void tickResourceSpawners(List<Location> spawners, Material material, int maxGroundItems) {
+        for (Location spawner : spawners) {
+            World world = spawner.getWorld();
+            if (world == null) {
+                continue;
+            }
+            double cx = spawner.getBlockX() + 0.5;
+            double cy = spawner.getBlockY() + 1.0;
+            double cz = spawner.getBlockZ() + 0.5;
+            Location dropLoc = new Location(world, cx, cy, cz);
+            world.getChunkAt(dropLoc).load();
+
+            int nearbyItems = 0;
+            for (Entity ent : world.getNearbyEntities(dropLoc, 1.8, 1.8, 1.8)) {
+                if (ent instanceof Item && ((Item) ent).getItemStack().getType() == material) {
+                    nearbyItems += ((Item) ent).getItemStack().getAmount();
+                }
+            }
+            if (nearbyItems < maxGroundItems) {
+                Item item = world.dropItem(dropLoc, new ItemStack(material, 1));
+                item.setVelocity(new Vector(0, 0.1, 0));
             }
         }
     }
@@ -268,16 +322,17 @@ public class GameManager {
             saveAndClearBedBlock(arena, otherHalf);
         }
 
+        int bedReward = configManager.getCoinsBedBreak();
         arena.setBedAlive(ownerTeam, false);
         arena.addMatchBed(breaker.getUniqueId());
-        arena.addMatchCoins(breaker.getUniqueId(), StatsManager.COINS_BED_BREAK);
+        arena.addMatchCoins(breaker.getUniqueId(), bedReward);
 
         PlayerStats breakerStats = statsManager.get(breaker.getUniqueId());
         breakerStats.incrementBedsBroken();
-        breakerStats.addCoins(StatsManager.COINS_BED_BREAK);
+        breakerStats.addCoins(bedReward);
         statsManager.markDirty(breaker.getUniqueId());
 
-        breaker.sendMessage("§6+" + StatsManager.COINS_BED_BREAK + " монет §7за разрушение кровати!");
+        breaker.sendMessage("§6+" + bedReward + " монет §7за разрушение кровати!");
         broadcast(arena, Messages.bedBroken(ownerTeam, breaker.getName()));
 
         for (UUID uuid : arena.getPlayers()) {
@@ -360,7 +415,7 @@ public class GameManager {
         statsManager.markDirty(uuid);
 
         if (killerUuid != null && !killerUuid.equals(uuid) && arena.hasPlayer(killerUuid)) {
-            int reward = canRespawn ? StatsManager.COINS_KILL : StatsManager.COINS_FINAL_KILL;
+            int reward = canRespawn ? configManager.getCoinsKill() : configManager.getCoinsFinalKill();
             arena.addMatchKill(killerUuid);
             arena.addMatchCoins(killerUuid, reward);
             PlayerStats kStats = statsManager.get(killerUuid);
@@ -381,7 +436,7 @@ public class GameManager {
             updateArenaScoreboards(arena);
 
             new BukkitRunnable() {
-                int left = 5;
+                int left = configManager.getRespawnSeconds();
 
                 @Override
                 public void run() {
@@ -463,13 +518,15 @@ public class GameManager {
             TeamColor team = arena.getPlayerTeam(uuid);
             PlayerStats stats = statsManager.get(uuid);
             if (winner != null && team == winner) {
+                int winCoins = configManager.getCoinsWin();
                 stats.incrementWins();
-                stats.addCoins(StatsManager.COINS_WIN);
-                arena.addMatchCoins(uuid, StatsManager.COINS_WIN);
+                stats.addCoins(winCoins);
+                arena.addMatchCoins(uuid, winCoins);
                 statsManager.markDirty(uuid);
             } else if (winner != null) {
-                stats.addCoins(StatsManager.COINS_LOSS);
-                arena.addMatchCoins(uuid, StatsManager.COINS_LOSS);
+                int lossCoins = configManager.getCoinsLoss();
+                stats.addCoins(lossCoins);
+                arena.addMatchCoins(uuid, lossCoins);
                 statsManager.markDirty(uuid);
             }
 
@@ -486,7 +543,7 @@ public class GameManager {
             public void run() {
                 cleanupAndResetArena(arena);
             }
-        }.runTaskLater(plugin, 200L);
+        }.runTaskLater(plugin, configManager.getEndLobbyDelaySeconds() * 20L);
     }
 
     private void sendEndSummary(Player p, Arena arena, PlayerStats totalStats) {

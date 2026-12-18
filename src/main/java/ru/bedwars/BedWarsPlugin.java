@@ -10,6 +10,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
+import ru.bedwars.config.ConfigManager;
+import ru.bedwars.dev.DevModeManager;
 import ru.bedwars.game.GameManager;
 import ru.bedwars.game.Messages;
 import ru.bedwars.gui.ArenaSelectorMenu;
@@ -26,34 +28,38 @@ import ru.bedwars.security.ExploitGuardListener;
 import ru.bedwars.stats.StatsManager;
 
 public class BedWarsPlugin extends JavaPlugin {
+    private ConfigManager configManager;
     private ArenaManager arenaManager;
     private StatsManager statsManager;
     private ScoreboardManager scoreboardManager;
     private HologramManager hologramManager;
     private GameManager gameManager;
     private NpcManager npcManager;
+    private DevModeManager devModeManager;
 
     @Override
     public void onEnable() {
-        this.arenaManager = new ArenaManager();
+        this.configManager = new ConfigManager(this);
+        this.arenaManager = new ArenaManager(configManager);
         this.arenaManager.restoreAllArenaTemplatesOnStartup(getLogger());
         this.statsManager = new StatsManager(this);
         this.statsManager.startAutoSaveTask();
         this.scoreboardManager = new ScoreboardManager(arenaManager, statsManager);
-        this.hologramManager = new HologramManager(this, statsManager);
-        this.gameManager = new GameManager(this, arenaManager, statsManager, scoreboardManager);
+        this.hologramManager = new HologramManager(this, statsManager, configManager);
         this.npcManager = new NpcManager(arenaManager);
+        this.gameManager = new GameManager(this, arenaManager, statsManager, scoreboardManager, configManager, npcManager);
+        this.devModeManager = new DevModeManager(configManager, arenaManager, npcManager);
 
         WorldEnvironmentListener worldEnv = new WorldEnvironmentListener();
-        World lobby = Bukkit.getWorlds().get(0);
-        if (lobby != null) {
-            lobby.setSpawnLocation(-1, 179, 25);
+        Location lobbySpawn = configManager.getLobbySpawnLocation();
+        if (lobbySpawn != null && lobbySpawn.getWorld() != null) {
+            lobbySpawn.getWorld().setSpawnLocation(lobbySpawn.getBlockX(), lobbySpawn.getBlockY(), lobbySpawn.getBlockZ());
         }
         worldEnv.applyToAllLoadedWorlds();
 
         getServer().getPluginManager().registerEvents(new MenuListener(arenaManager, gameManager), this);
         getServer().getPluginManager().registerEvents(new LobbyListener(arenaManager, scoreboardManager, statsManager), this);
-        getServer().getPluginManager().registerEvents(new GameListener(arenaManager, gameManager), this);
+        getServer().getPluginManager().registerEvents(new GameListener(arenaManager, gameManager, configManager, devModeManager), this);
         getServer().getPluginManager().registerEvents(new ChatListener(arenaManager), this);
         getServer().getPluginManager().registerEvents(npcManager, this);
         getServer().getPluginManager().registerEvents(hologramManager, this);
@@ -112,6 +118,9 @@ public class BedWarsPlugin extends JavaPlugin {
         }
 
         if (name.equals("bw")) {
+            if (args.length > 0 && devModeManager.handleAdminCommand(player, args)) {
+                return true;
+            }
             if (args.length == 0 || args[0].equalsIgnoreCase("menu") || args[0].equalsIgnoreCase("arenas")) {
                 player.openInventory(ArenaSelectorMenu.create(arenaManager));
                 return true;
@@ -185,7 +194,10 @@ public class BedWarsPlugin extends JavaPlugin {
                 player.sendMessage("§aГолограммы топов обновлены.");
                 return true;
             }
-            player.sendMessage("§dBedWars §7— команды: §f/bw menu§7, §f/bw team§7, §f/bw pos§7, §f/bw start§7, §f/bw npc <shop|upgrade>§7, §f/bw cleanstands§7, §f/bw toprefresh§7, §f/bw leave");
+            player.sendMessage("§dBedWars §7— игрокам: §f/bw menu§7, §f/bw team§7, §f/bw leave");
+            if (configManager.isAdmin(player)) {
+                player.sendMessage("§eАдмин/Dev: §f/bw dev [id]§7, §f/bw worlds§7, §f/bw tp <world>§7, §f/bw create <id> <world> <size> <teams...>§7, §f/bw delete <id>§7, §f/bw edit <id>§7, §f/bw setwait§7, §f/bw setspawn <color>§7, §f/bw setbed <color>§7, §f/bw addspawner <base|diamond|emerald>§7, §f/bw clearspawners <type>§7, §f/bw addnpc <shop|upgrade>§7, §f/bw savetemplate [world]§7, §f/bw setlobby§7, §f/bw info [id]§7, §f/bw reload");
+            }
             return true;
         }
         return false;

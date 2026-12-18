@@ -15,6 +15,7 @@ import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
+import ru.bedwars.config.ConfigManager;
 import ru.bedwars.stats.PlayerStats;
 import ru.bedwars.stats.StatsManager;
 
@@ -30,10 +31,10 @@ public class HologramManager implements Listener {
     private static final int TOP_LIMIT = 5;
     private static final double BASE_Y_OFFSET = 1.15;
     private static final double LINE_SPACING = 0.28;
-    private static final long REFRESH_INTERVAL_TICKS = 20L * 60L * 15L;
 
     private final Plugin plugin;
     private final StatsManager statsManager;
+    private final ConfigManager configManager;
     private final Set<UUID> managedStands = new HashSet<>();
 
     private final List<ArmorStand> killsStands = new ArrayList<>();
@@ -41,9 +42,10 @@ public class HologramManager implements Listener {
     private final List<ArmorStand> bedsStands = new ArrayList<>();
     private BukkitTask refreshTask;
 
-    public HologramManager(Plugin plugin, StatsManager statsManager) {
+    public HologramManager(Plugin plugin, StatsManager statsManager, ConfigManager configManager) {
         this.plugin = plugin;
         this.statsManager = statsManager;
+        this.configManager = configManager;
     }
 
     public void init() {
@@ -62,10 +64,11 @@ public class HologramManager implements Listener {
 
     private void startRefreshTask() {
         stopRefreshTask();
+        long intervalTicks = 20L * 60L * configManager.getLeaderboardRefreshMinutes();
         this.refreshTask = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             statsManager.flushDirtyAsync();
             updateTexts();
-        }, REFRESH_INTERVAL_TICKS, REFRESH_INTERVAL_TICKS);
+        }, intervalTicks, intervalTicks);
     }
 
     public void stopRefreshTask() {

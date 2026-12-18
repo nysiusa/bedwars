@@ -26,6 +26,11 @@ A lightweight, custom-built **BedWars** plugin for **PaperSpigot 1.8.8** (suppor
     - Per-player Ender Chest storage during active matches.
     - Automatic cleanup of player inventories, Ender Chests, opened/loaded map chests, placed blocks, ground items, and broken beds on match end or player quit/leave.
 
+- **Configuration & Developer/Editor Mode**
+  - `plugins/BedWars/config.yml`: admins list, lobby spawn, game timings (countdown, respawn, void Y, end-game delay), spawner intervals & caps (base iron/gold, diamond, emerald), coin economy rewards, and leaderboard refresh interval.
+  - `plugins/BedWars/arenas.yml`: persistent arena definitions (world, mode, team size, waiting spawn, team spawns/beds, base/diamond/emerald spawners, shop/upgrade NPC coordinates).
+  - In-game **Dev/Editor mode** for admins to list/teleport between worlds, create/delete/edit arenas, mark spawns/beds/spawners/NPCs, and save worlds as clean rollback templates (`templates/<world>`).
+
 - **Shop, Stats, Leaderboards, Scoreboards & Chat**
   - Invulnerable villager NPCs for **Shop** (`Магазин`) and **Upgrades** (`Улучшения`).
   - Local **SQLite (WAL mode)** database (`bedwars.db`) for crash-safe player statistics & coin economy, with periodic dirty-only async flushing, shutdown hook, and end-of-match summary (`Beds Broken`, `Kills / Deaths / K/D`, `Coins`).
@@ -49,6 +54,10 @@ src/main/java/ru/bedwars/
 │   ├── ArenaState.java             # WAITING, STARTING, INGAME, ENDING
 │   ├── TeamColor.java              # Team colors, chat prefixes & wool data
 │   └── VoidChunkGenerator.java     # Empty chunk generator for floating islands
+├── config/
+│   └── ConfigManager.java          # YAML config.yml & arenas.yml persistence
+├── dev/
+│   └── DevModeManager.java         # Admin/Dev mode, world teleport, arena editor & templates
 ├── game/
 │   ├── GameManager.java            # Countdown, spawner loop, locator, death/respawn & reset
 │   └── Messages.java               # Chat formatting, randomized kill/void messages & end summary
@@ -94,6 +103,22 @@ src/main/java/ru/bedwars/
 | `/bw npc <shop\|upgrade>` | Spawn a Shop or Upgrades villager NPC at your location |
 | `/bw cleanstands` | Remove legacy ArmorStands in the current world and refresh leaderboards |
 | `/bw toprefresh` | Flush dirty stats to SQLite and refresh leaderboard holograms immediately |
+| `/bw dev [arenaId]` | Toggle Dev/Editor mode (creative, flight, bypasses block protection) |
+| `/bw worlds` | List loaded worlds, disk world folders, and clean templates |
+| `/bw tp <world>` | Load and teleport to any world folder or template |
+| `/bw create <id> <world> <size> <teams...>` | Create a new arena and save it to `arenas.yml` |
+| `/bw delete <id>` | Delete an arena from `arenas.yml` |
+| `/bw edit <id>` | Enter Dev mode for an arena and teleport to its world |
+| `/bw setwait` | Set waiting spawn for the currently edited arena |
+| `/bw setspawn <color>` | Set team spawn (with yaw/pitch) |
+| `/bw setbed <color>` | Set team bed (aim at bed block or stand on it) |
+| `/bw addspawner <base\|diamond\|emerald>` | Add a resource spawner at the block beneath you |
+| `/bw clearspawners <base\|diamond\|emerald\|all>` | Clear spawners of the given type |
+| `/bw addnpc <shop\|upgrade>` | Spawn and persist a Shop or Upgrades NPC |
+| `/bw setlobby` | Save your location as the lobby spawn in `config.yml` |
+| `/bw savetemplate [world]` | Save world to `templates/<world>` for crash-safe rollback |
+| `/bw info [id]` | Print setup checklist for an arena |
+| `/bw reload` | Reload `config.yml` and `arenas.yml` |
 
 ---
 

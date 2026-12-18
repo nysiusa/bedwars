@@ -2,6 +2,7 @@ package ru.bedwars.arena;
 
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
@@ -12,11 +13,67 @@ import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 public class Arena {
+    public static final class Coords {
+        public final double x;
+        public final double y;
+        public final double z;
+        public final float yaw;
+        public final float pitch;
+
+        public Coords(double x, double y, double z, float yaw, float pitch) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+            this.pitch = pitch;
+        }
+
+        public static Coords fromLocation(Location loc) {
+            return new Coords(loc.getX(), loc.getY(), loc.getZ(), loc.getYaw(), loc.getPitch());
+        }
+
+        public static Coords fromBlock(Location loc) {
+            return new Coords(loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(), 0.0f, 0.0f);
+        }
+
+        public Location toLocation(World world) {
+            return new Location(world, x, y, z, yaw, pitch);
+        }
+
+        public String serialize(boolean withRotation) {
+            if (withRotation) {
+                return String.format(Locale.US, "%.2f,%.2f,%.2f,%.1f,%.1f", x, y, z, yaw, pitch);
+            }
+            return String.format(Locale.US, "%.2f,%.2f,%.2f", x, y, z);
+        }
+
+        public static Coords parse(String raw) {
+            if (raw == null || raw.trim().isEmpty()) {
+                return null;
+            }
+            String[] parts = raw.trim().split(",");
+            if (parts.length < 3) {
+                return null;
+            }
+            try {
+                double x = Double.parseDouble(parts[0].trim());
+                double y = Double.parseDouble(parts[1].trim());
+                double z = Double.parseDouble(parts[2].trim());
+                float yaw = parts.length >= 4 ? Float.parseFloat(parts[3].trim()) : 0.0f;
+                float pitch = parts.length >= 5 ? Float.parseFloat(parts[4].trim()) : 0.0f;
+                return new Coords(x, y, z, yaw, pitch);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+    }
+
     public static final class SavedBlock {
         public final Location location;
         public final int typeId;
@@ -32,13 +89,13 @@ public class Arena {
     private final String id;
     private final String mapName;
     private final String worldName;
-    private final double defaultSpawnX;
-    private final double defaultSpawnY;
-    private final double defaultSpawnZ;
+    private double defaultSpawnX;
+    private double defaultSpawnY;
+    private double defaultSpawnZ;
     private final String modeName;
     private final int teamSize;
     private final int teamCount;
-    private final int minPlayersToStart;
+    private int minPlayersToStart;
 
     private final List<TeamColor> teamColors = new ArrayList<>();
     private final Map<TeamColor, List<UUID>> teams = new EnumMap<>(TeamColor.class);
@@ -46,7 +103,18 @@ public class Arena {
     private final Map<TeamColor, Location> teamBeds = new EnumMap<>(TeamColor.class);
     private final Map<TeamColor, Boolean> bedAlive = new EnumMap<>(TeamColor.class);
 
+    // Постоянные координаты (не зависят от объекта World, переживают сброс шаблонов)
+    private final Map<TeamColor, Coords> teamSpawnCoords = new EnumMap<>(TeamColor.class);
+    private final Map<TeamColor, Coords> teamBedCoords = new EnumMap<>(TeamColor.class);
+    private final List<Coords> baseSpawnerCoords = new ArrayList<>();
+    private final List<Coords> diamondSpawnerCoords = new ArrayList<>();
+    private final List<Coords> emeraldSpawnerCoords = new ArrayList<>();
+    private final List<Coords> shopNpcCoords = new ArrayList<>();
+    private final List<Coords> upgradeNpcCoords = new ArrayList<>();
+
     private final List<Location> spawners = new ArrayList<>();
+    private final List<Location> diamondSpawners = new ArrayList<>();
+    private final List<Location> emeraldSpawners = new ArrayList<>();
     private final Set<Location> placedBlocks = new HashSet<>();
     private final Set<Location> openedChests = new HashSet<>();
     private final List<SavedBlock> brokenBedBlocks = new ArrayList<>();
@@ -70,11 +138,16 @@ public class Arena {
     private BukkitTask task;
 
     public Arena(String id, String mapName, String modeName, int teamSize, int teamCount, ArenaState state) {
-        this(id, mapName, mapName, 33600.5, 99.5, 33600.5, modeName, teamSize, teamCount, state, new TeamColor[0]);
+        this(id, mapName, mapName, 33600.5, 99.5, 33600.5, modeName, teamSize, teamCount, 2, state, new TeamColor[0]);
     }
 
     public Arena(String id, String mapName, String worldName, double defaultSpawnX, double defaultSpawnY, double defaultSpawnZ,
                  String modeName, int teamSize, int teamCount, ArenaState state, TeamColor... explicitTeams) {
+        this(id, mapName, worldName, defaultSpawnX, defaultSpawnY, defaultSpawnZ, modeName, teamSize, teamCount, 2, state, explicitTeams);
+    }
+
+    public Arena(String id, String mapName, String worldName, double defaultSpawnX, double defaultSpawnY, double defaultSpawnZ,
+                 String modeName, int teamSize, int teamCount, int minPlayersToStart, ArenaState state, TeamColor... explicitTeams) {
         this.id = id;
         this.mapName = mapName;
         this.worldName = worldName;
@@ -84,7 +157,7 @@ public class Arena {
         this.modeName = modeName;
         this.teamSize = teamSize;
         this.teamCount = teamCount;
-        this.minPlayersToStart = 2;
+        this.minPlayersToStart = Math.max(2, minPlayersToStart);
         this.state = state;
 
         if (explicitTeams != null && explicitTeams.length > 0) {
@@ -127,6 +200,12 @@ public class Arena {
         return defaultSpawnZ;
     }
 
+    public void setWaitingSpawn(double x, double y, double z) {
+        this.defaultSpawnX = x;
+        this.defaultSpawnY = y;
+        this.defaultSpawnZ = z;
+    }
+
     /**
      * Проверяет, достаточно ли игроков и не сидят ли все в одной выбранной команде.
      */
@@ -161,6 +240,10 @@ public class Arena {
 
     public int getMinPlayersToStart() {
         return minPlayersToStart;
+    }
+
+    public void setMinPlayersToStart(int minPlayersToStart) {
+        this.minPlayersToStart = Math.max(2, minPlayersToStart);
     }
 
     public int getMaxPlayers() {
@@ -263,6 +346,132 @@ public class Arena {
 
     public List<Location> getSpawners() {
         return Collections.unmodifiableList(spawners);
+    }
+
+    public List<Location> getDiamondSpawners() {
+        return Collections.unmodifiableList(diamondSpawners);
+    }
+
+    public List<Location> getEmeraldSpawners() {
+        return Collections.unmodifiableList(emeraldSpawners);
+    }
+
+    public void setTeamSpawnCoords(TeamColor color, Coords coords) {
+        if (coords == null) {
+            teamSpawnCoords.remove(color);
+        } else {
+            teamSpawnCoords.put(color, coords);
+        }
+    }
+
+    public Coords getTeamSpawnCoords(TeamColor color) {
+        return teamSpawnCoords.get(color);
+    }
+
+    public void setTeamBedCoords(TeamColor color, Coords coords) {
+        if (coords == null) {
+            teamBedCoords.remove(color);
+        } else {
+            teamBedCoords.put(color, coords);
+        }
+    }
+
+    public Coords getTeamBedCoords(TeamColor color) {
+        return teamBedCoords.get(color);
+    }
+
+    public void addBaseSpawnerCoords(Coords coords) {
+        if (coords != null) {
+            baseSpawnerCoords.add(coords);
+        }
+    }
+
+    public void addDiamondSpawnerCoords(Coords coords) {
+        if (coords != null) {
+            diamondSpawnerCoords.add(coords);
+        }
+    }
+
+    public void addEmeraldSpawnerCoords(Coords coords) {
+        if (coords != null) {
+            emeraldSpawnerCoords.add(coords);
+        }
+    }
+
+    public void addShopNpcCoords(Coords coords) {
+        if (coords != null) {
+            shopNpcCoords.add(coords);
+        }
+    }
+
+    public void addUpgradeNpcCoords(Coords coords) {
+        if (coords != null) {
+            upgradeNpcCoords.add(coords);
+        }
+    }
+
+    public List<Coords> getBaseSpawnerCoords() {
+        return Collections.unmodifiableList(baseSpawnerCoords);
+    }
+
+    public List<Coords> getDiamondSpawnerCoords() {
+        return Collections.unmodifiableList(diamondSpawnerCoords);
+    }
+
+    public List<Coords> getEmeraldSpawnerCoords() {
+        return Collections.unmodifiableList(emeraldSpawnerCoords);
+    }
+
+    public List<Coords> getShopNpcCoords() {
+        return Collections.unmodifiableList(shopNpcCoords);
+    }
+
+    public List<Coords> getUpgradeNpcCoords() {
+        return Collections.unmodifiableList(upgradeNpcCoords);
+    }
+
+    public int clearSpawners(String type) {
+        String key = type == null ? "" : type.toLowerCase(Locale.ROOT);
+        int removed = 0;
+        if (key.equals("base") || key.equals("iron") || key.equals("all")) {
+            removed += baseSpawnerCoords.size();
+            baseSpawnerCoords.clear();
+            spawners.clear();
+        }
+        if (key.equals("diamond") || key.equals("all")) {
+            removed += diamondSpawnerCoords.size();
+            diamondSpawnerCoords.clear();
+            diamondSpawners.clear();
+        }
+        if (key.equals("emerald") || key.equals("all")) {
+            removed += emeraldSpawnerCoords.size();
+            emeraldSpawnerCoords.clear();
+            emeraldSpawners.clear();
+        }
+        return removed;
+    }
+
+    public void bindWorld(World world) {
+        clearWorldPoints();
+        if (world == null) {
+            return;
+        }
+        for (Map.Entry<TeamColor, Coords> entry : teamSpawnCoords.entrySet()) {
+            teamSpawns.put(entry.getKey(), entry.getValue().toLocation(world));
+        }
+        for (Map.Entry<TeamColor, Coords> entry : teamBedCoords.entrySet()) {
+            teamBeds.put(entry.getKey(), entry.getValue().toLocation(world));
+            bedAlive.put(entry.getKey(), true);
+        }
+        for (Coords c : baseSpawnerCoords) {
+            spawners.add(c.toLocation(world));
+        }
+        for (Coords c : diamondSpawnerCoords) {
+            diamondSpawners.add(c.toLocation(world));
+        }
+        for (Coords c : emeraldSpawnerCoords) {
+            emeraldSpawners.add(c.toLocation(world));
+        }
     }
 
     public Set<Location> getPlacedBlocks() {
@@ -482,6 +691,8 @@ public class Arena {
         teamSpawns.clear();
         teamBeds.clear();
         spawners.clear();
+        diamondSpawners.clear();
+        emeraldSpawners.clear();
     }
 
     public void resetGameState() {

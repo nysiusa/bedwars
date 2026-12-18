@@ -2,6 +2,7 @@ package ru.bedwars.npc;
 
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -33,6 +34,34 @@ public class NpcManager implements Listener {
 
     public Villager spawnUpgradeNpc(Location loc) {
         return spawnNpc(loc, Villager.Profession.LIBRARIAN, UPGRADE_NAME);
+    }
+
+    public void spawnArenaNpcs(Arena arena, World world) {
+        if (arena == null || world == null) {
+            return;
+        }
+        for (Arena.Coords c : arena.getShopNpcCoords()) {
+            Location loc = c.toLocation(world);
+            if (!hasVillagerNearby(world, loc)) {
+                spawnShopNpc(loc);
+            }
+        }
+        for (Arena.Coords c : arena.getUpgradeNpcCoords()) {
+            Location loc = c.toLocation(world);
+            if (!hasVillagerNearby(world, loc)) {
+                spawnUpgradeNpc(loc);
+            }
+        }
+    }
+
+    private boolean hasVillagerNearby(World world, Location loc) {
+        world.getChunkAt(loc).load();
+        for (Entity ent : world.getNearbyEntities(loc, 1.5, 1.5, 1.5)) {
+            if (ent instanceof Villager) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Villager spawnNpc(Location loc, Villager.Profession profession, String name) {

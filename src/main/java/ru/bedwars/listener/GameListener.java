@@ -30,6 +30,8 @@ import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
+import ru.bedwars.config.ConfigManager;
+import ru.bedwars.dev.DevModeManager;
 import ru.bedwars.game.GameManager;
 import ru.bedwars.game.Messages;
 import ru.bedwars.util.ItemUtil;
@@ -40,24 +42,31 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public class GameListener implements Listener {
-    private static final double VOID_Y_THRESHOLD = 30.0;
     private static final long LAST_HIT_WINDOW_MS = 10_000L;
     private static final long TELEPORT_FALL_GRACE_MS = 1_200L;
 
     private final ArenaManager arenaManager;
     private final GameManager gameManager;
+    private final ConfigManager configManager;
+    private final DevModeManager devModeManager;
     private final Map<UUID, Long> lastTeleportMs = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> lastDamager = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastDamagerMs = new ConcurrentHashMap<>();
 
-    public GameListener(ArenaManager arenaManager, GameManager gameManager) {
+    public GameListener(ArenaManager arenaManager, GameManager gameManager,
+                        ConfigManager configManager, DevModeManager devModeManager) {
         this.arenaManager = arenaManager;
         this.gameManager = gameManager;
+        this.configManager = configManager;
+        this.devModeManager = devModeManager;
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         Player player = event.getPlayer();
+        if (devModeManager.isInDevMode(player.getUniqueId())) {
+            return;
+        }
         Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
 
         if (arena == null) {
@@ -109,6 +118,9 @@ public class GameListener implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
         Player player = event.getPlayer();
+        if (devModeManager.isInDevMode(player.getUniqueId())) {
+            return;
+        }
         Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
 
         if (arena == null) {
@@ -187,6 +199,9 @@ public class GameListener implements Listener {
         }
         Material type = event.getClickedBlock().getType();
         Player player = event.getPlayer();
+        if (devModeManager.isInDevMode(player.getUniqueId())) {
+            return;
+        }
         Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
 
         boolean isContainer = type == Material.CHEST || type == Material.TRAPPED_CHEST || type == Material.ENDER_CHEST;
@@ -236,6 +251,9 @@ public class GameListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onDrop(PlayerDropItemEvent event) {
         Player player = event.getPlayer();
+        if (devModeManager.isInDevMode(player.getUniqueId())) {
+            return;
+        }
         Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
         if (arena == null || arena.getState() != ArenaState.INGAME || arena.isGhost(player.getUniqueId())) {
             if (player.getGameMode() != GameMode.CREATIVE) {
@@ -247,6 +265,9 @@ public class GameListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onPickupItem(PlayerPickupItemEvent event) {
         Player player = event.getPlayer();
+        if (devModeManager.isInDevMode(player.getUniqueId())) {
+            return;
+        }
         Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
         if (arena == null || arena.getState() != ArenaState.INGAME || arena.isGhost(player.getUniqueId())) {
             if (player.getGameMode() != GameMode.CREATIVE) {
@@ -348,7 +369,7 @@ public class GameListener implements Listener {
             }
             return;
         }
-        if (event.getTo() != null && event.getTo().getY() < VOID_Y_THRESHOLD) {
+        if (event.getTo() != null && event.getTo().getY() < configManager.getVoidY()) {
             UUID killerUuid = getRecentKiller(player.getUniqueId());
             Player killer = killerUuid != null ? org.bukkit.Bukkit.getPlayer(killerUuid) : null;
             String msg = Messages.voidDeath(player.getName(), killer != null ? killer.getName() : null);
@@ -361,6 +382,7 @@ public class GameListener implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
+        devModeManager.remove(uuid);
         lastTeleportMs.remove(uuid);
         clearLastDamager(uuid);
         Arena arena = arenaManager.getPlayerArena(uuid);
