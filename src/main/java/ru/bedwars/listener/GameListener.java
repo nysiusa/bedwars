@@ -355,9 +355,22 @@ public class GameListener implements Listener {
 
     @EventHandler
     public void onMoveVoidCheck(PlayerMoveEvent event) {
+        if (event.getTo() == null) {
+            return;
+        }
         Player player = event.getPlayer();
         Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
-        if (arena == null || arena.getState() != ArenaState.INGAME) {
+        if (arena == null) {
+            if (!devModeManager.isInDevMode(player.getUniqueId())
+                    && event.getTo().getY() < configManager.getLobbyVoidY()) {
+                Location lobbySpawn = configManager.getLobbySpawnLocation();
+                if (lobbySpawn != null && player.getWorld().equals(lobbySpawn.getWorld())) {
+                    GameManager.safeTeleport(player, lobbySpawn);
+                }
+            }
+            return;
+        }
+        if (arena.getState() != ArenaState.INGAME) {
             return;
         }
         if (arena.isGhost(player.getUniqueId())) {

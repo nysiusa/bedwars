@@ -38,6 +38,7 @@ public class ConfigManager {
     private double lobbyZ = 25.5;
     private float lobbyYaw = 0.0f;
     private float lobbyPitch = 0.0f;
+    private double lobbyVoidY = 40.0;
 
     private int defaultMinPlayers = 2;
     private int countdownSeconds = 10;
@@ -90,6 +91,7 @@ public class ConfigManager {
         lobbyZ = config.getDouble("lobby.spawn.z", 25.5);
         lobbyYaw = (float) config.getDouble("lobby.spawn.yaw", 0.0);
         lobbyPitch = (float) config.getDouble("lobby.spawn.pitch", 0.0);
+        lobbyVoidY = config.getDouble("lobby.void-y", 40.0);
 
         defaultMinPlayers = Math.max(2, config.getInt("game.min-players", 2));
         countdownSeconds = Math.max(3, config.getInt("game.countdown-seconds", 10));
@@ -124,6 +126,7 @@ public class ConfigManager {
         def.set("lobby.spawn.z", 25.5);
         def.set("lobby.spawn.yaw", 0.0);
         def.set("lobby.spawn.pitch", 0.0);
+        def.set("lobby.void-y", 40.0);
 
         def.set("game.min-players", 2);
         def.set("game.countdown-seconds", 10);
@@ -378,6 +381,7 @@ public class ConfigManager {
     }
 
     public String getLobbyWorld() { return lobbyWorld; }
+    public double getLobbyVoidY() { return lobbyVoidY; }
     public int getDefaultMinPlayers() { return defaultMinPlayers; }
     public int getCountdownSeconds() { return countdownSeconds; }
     public int getRespawnSeconds() { return respawnSeconds; }

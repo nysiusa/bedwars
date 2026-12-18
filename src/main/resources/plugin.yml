@@ -15,3 +15,6 @@ commands:
   teams:
     description: Открыть меню выбора команды
     usage: /teams
+  spawn:
+    description: Телепортироваться на спавн лобби
+    usage: /spawn

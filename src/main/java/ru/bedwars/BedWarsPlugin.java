@@ -102,6 +102,16 @@ public class BedWarsPlugin extends JavaPlugin {
         Player player = (Player) sender;
         String name = command.getName().toLowerCase();
 
+        if (name.equals("spawn")) {
+            if (arenaManager.getPlayerArena(player.getUniqueId()) == null) {
+                Location lobbySpawn = configManager.getLobbySpawnLocation();
+                if (lobbySpawn != null) {
+                    GameManager.safeTeleport(player, lobbySpawn);
+                }
+            }
+            return true;
+        }
+
         if (name.equals("arenas")) {
             player.openInventory(ArenaSelectorMenu.create(arenaManager));
             return true;

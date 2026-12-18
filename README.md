@@ -95,6 +95,7 @@ src/main/java/ru/bedwars/
 | :--- | :--- |
 | `/arenas` | Open the Arena Selector GUI |
 | `/teams` | Open the Team Selector GUI (when in an arena) |
+| `/spawn` | Silently teleport to the lobby spawn |
 | `/bw menu` | Open the Arena Selector GUI |
 | `/bw team` | Open the Team Selector GUI |
 | `/bw leave` | Leave the current arena and return to lobby |
