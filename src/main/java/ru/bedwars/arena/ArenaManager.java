@@ -128,9 +128,16 @@ public class ArenaManager {
     }
 
     public Arena findQuickJoinArena() {
+        return findQuickJoinArena(null);
+    }
+
+    public Arena findQuickJoinArena(String modeFilter) {
         Arena best = null;
         for (Arena arena : arenas.values()) {
             if (!arena.getState().isJoinable() || arena.isFull()) {
+                continue;
+            }
+            if (modeFilter != null && !modeFilter.trim().isEmpty() && !arena.matchesMode(modeFilter)) {
                 continue;
             }
             if (best == null || arena.getOnlineCount() > best.getOnlineCount()) {
@@ -158,6 +165,25 @@ public class ArenaManager {
         }
         playerArenas.put(player.getUniqueId(), arena);
         teleportToArenaWorld(player, arena);
+        return true;
+    }
+
+    public boolean joinAsSpectator(Player player, Arena arena, Location targetLoc) {
+        if (arena == null) {
+            return false;
+        }
+        leaveArena(player);
+        World world = getOrLoadArenaWorld(arena);
+        if (world == null) {
+            return false;
+        }
+        if (!arena.addSpectatorDirect(player)) {
+            return false;
+        }
+        playerArenas.put(player.getUniqueId(), arena);
+        Location dest = targetLoc != null ? targetLoc
+                : new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ());
+        GameManager.safeTeleport(player, dest);
         return true;
     }
 

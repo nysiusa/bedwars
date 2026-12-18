@@ -823,6 +823,53 @@ public class GameManager {
         TitleUtil.clearTitle(player);
     }
 
+    public boolean joinArenaWithTeam(Player player, Arena arena, TeamColor chosen) {
+        if (arena == null || !arena.getState().isJoinable() || arena.isFull()) {
+            player.sendMessage("§cАрена сейчас недоступна или заполнена.");
+            return false;
+        }
+        if (chosen == null || !arena.getTeamColors().contains(chosen)) {
+            player.sendMessage("§cТакой команды нет на арене §f" + arena.getId() + "§c.");
+            return false;
+        }
+        if (arena.getTeamSizeCurrent(chosen) >= arena.getTeamSize()) {
+            player.sendMessage("§cКоманда " + chosen.getColoredName() + " §cуже заполнена!");
+            return false;
+        }
+        if (!arenaManager.joinArena(player, arena)) {
+            player.sendMessage("§cНе удалось подключиться к арене §f" + arena.getId() + "§c.");
+            return false;
+        }
+        arena.selectTeam(player, chosen);
+        player.closeInventory();
+        player.sendMessage(Messages.joinedArenaSelf(arena.getId()));
+        broadcast(arena, Messages.playerJoinedWaiting(player.getName(), arena.getOnlineCount(), arena.getMaxPlayers()));
+        LobbyListener.giveArenaWaitingItems(player);
+        updateArenaScoreboards(arena);
+        checkStartCountdown(arena);
+        return true;
+    }
+
+    public boolean joinSpectator(Player player, Arena arena, Location targetLoc) {
+        if (arena == null || arena.getState() != ArenaState.INGAME) {
+            player.sendMessage("§cНаблюдение доступно только во время активной игры.");
+            return false;
+        }
+        if (!arenaManager.joinAsSpectator(player, arena, targetLoc)) {
+            player.sendMessage("§cНе удалось подключиться в качестве наблюдателя.");
+            return false;
+        }
+        enterGhostMode(player, arena, null, true);
+        if (targetLoc != null) {
+            safeTeleport(player, targetLoc);
+        }
+        player.setAllowFlight(true);
+        player.setFlying(true);
+        updateScoreboard(player);
+        player.sendMessage(Messages.PREFIX + "Вы вошли на арену " + arena.getId() + " как наблюдатель.");
+        return true;
+    }
+
     public static void safeTeleport(Player player, Location loc) {
         player.setFallDistance(0.0f);
         player.teleport(loc);

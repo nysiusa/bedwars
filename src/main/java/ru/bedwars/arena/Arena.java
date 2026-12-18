@@ -92,9 +92,9 @@ public class Arena {
     private double defaultSpawnX;
     private double defaultSpawnY;
     private double defaultSpawnZ;
-    private final String modeName;
+    private String modeName;
     private final int teamSize;
-    private final int teamCount;
+    private int teamCount;
     private int minPlayersToStart;
 
     private final List<TeamColor> teamColors = new ArrayList<>();
@@ -313,6 +313,56 @@ public class Arena {
 
     public List<TeamColor> getTeamColors() {
         return Collections.unmodifiableList(teamColors);
+    }
+
+    public boolean addTeamColor(TeamColor color) {
+        if (color == null || teamColors.contains(color)) {
+            return false;
+        }
+        teamColors.add(color);
+        teams.put(color, new ArrayList<>());
+        bedAlive.put(color, true);
+        teamCount = teamColors.size();
+        modeName = "Team (" + teamSize + "x" + teamCount + ")";
+        return true;
+    }
+
+    public boolean removeTeamColor(TeamColor color) {
+        if (color == null || !teamColors.contains(color)) {
+            return false;
+        }
+        teamColors.remove(color);
+        teams.remove(color);
+        teamSpawns.remove(color);
+        teamBeds.remove(color);
+        teamSpawnCoords.remove(color);
+        teamBedCoords.remove(color);
+        bedAlive.remove(color);
+        teamCount = teamColors.size();
+        modeName = "Team (" + teamSize + "x" + teamCount + ")";
+        return true;
+    }
+
+    public TeamColor pickRandomAvailableTeam() {
+        List<TeamColor> best = new ArrayList<>();
+        int minCount = Integer.MAX_VALUE;
+        for (TeamColor color : teamColors) {
+            int count = getTeamSizeCurrent(color);
+            if (count >= teamSize) {
+                continue;
+            }
+            if (count < minCount) {
+                minCount = count;
+                best.clear();
+                best.add(color);
+            } else if (count == minCount) {
+                best.add(color);
+            }
+        }
+        if (best.isEmpty()) {
+            return null;
+        }
+        return best.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(best.size()));
     }
 
     public void setTeamSpawn(TeamColor color, Location loc) {
@@ -617,6 +667,14 @@ public class Arena {
         return true;
     }
 
+    public boolean addSpectatorDirect(Player player) {
+        UUID uuid = player.getUniqueId();
+        players.add(uuid);
+        playerNames.put(uuid, player.getName());
+        spectators.add(uuid);
+        return true;
+    }
+
     public void removePlayer(UUID uuid) {
         players.remove(uuid);
         playerNames.remove(uuid);
@@ -685,6 +743,15 @@ public class Arena {
 
     public boolean isFull() {
         return players.size() >= getMaxPlayers();
+    }
+
+    public boolean matchesMode(String filter) {
+        if (filter == null || filter.trim().isEmpty()) {
+            return true;
+        }
+        String f = filter.trim().toLowerCase(Locale.ROOT);
+        String shortMode = teamSize + "x" + teamCount;
+        return modeName.toLowerCase(Locale.ROOT).contains(f) || shortMode.contains(f);
     }
 
     public void clearWorldPoints() {

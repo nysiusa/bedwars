@@ -39,4 +39,21 @@ public enum TeamColor {
     public short getWoolData() {
         return woolData;
     }
+
+    public static TeamColor parse(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        String normalized = raw.trim().toLowerCase(java.util.Locale.ROOT).replace('ё', 'е');
+        for (TeamColor color : values()) {
+            if (color.name().toLowerCase(java.util.Locale.ROOT).equals(normalized)) {
+                return color;
+            }
+            String ruNormalized = color.displayName.toLowerCase(java.util.Locale.ROOT).replace('ё', 'е');
+            if (ruNormalized.equals(normalized)) {
+                return color;
+            }
+        }
+        return null;
+    }
 }

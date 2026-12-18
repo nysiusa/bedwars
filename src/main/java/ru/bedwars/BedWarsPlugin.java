@@ -10,6 +10,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
+import ru.bedwars.arena.TeamColor;
 import ru.bedwars.config.ConfigManager;
 import ru.bedwars.dev.DevModeManager;
 import ru.bedwars.game.GameManager;
@@ -64,6 +65,7 @@ public class BedWarsPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(npcManager, this);
         getServer().getPluginManager().registerEvents(hologramManager, this);
         getServer().getPluginManager().registerEvents(worldEnv, this);
+        getServer().getPluginManager().registerEvents(devModeManager, this);
         getServer().getPluginManager().registerEvents(new ExploitGuardListener(), this);
 
         hologramManager.init();
@@ -131,8 +133,91 @@ public class BedWarsPlugin extends JavaPlugin {
             if (args.length > 0 && devModeManager.handleAdminCommand(player, args)) {
                 return true;
             }
-            if (args.length == 0 || args[0].equalsIgnoreCase("menu") || args[0].equalsIgnoreCase("arenas")) {
+            if (args.length == 0 || args[0].equalsIgnoreCase("help")) {
+                sendCleanHelp(player);
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("menu") || args[0].equalsIgnoreCase("arenas")) {
                 player.openInventory(ArenaSelectorMenu.create(arenaManager));
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("gui")) {
+                String mode = args.length >= 2 ? args[1] : null;
+                player.openInventory(ArenaSelectorMenu.create(arenaManager, mode));
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("fastjoin")) {
+                String mode = args.length >= 2 ? args[1] : null;
+                Arena best = arenaManager.findQuickJoinArena(mode);
+                if (best == null) {
+                    player.sendMessage("§cСейчас нет доступных арен для быстрого входа.");
+                    return true;
+                }
+                TeamColor team = best.pickRandomAvailableTeam();
+                gameManager.joinArenaWithTeam(player, best, team);
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("join")) {
+                if (args.length < 3) {
+                    player.sendMessage("§cИспользование: /bw join {имя арены} {имя команды}");
+                    return true;
+                }
+                Arena target = arenaManager.getArena(args[1]);
+                if (target == null) {
+                    player.sendMessage("§cАрена §f" + args[1] + " §cне найдена.");
+                    return true;
+                }
+                TeamColor color = TeamColor.parse(args[2]);
+                if (color == null) {
+                    player.sendMessage("§cКоманда §f" + args[2] + " §cне найдена.");
+                    return true;
+                }
+                gameManager.joinArenaWithTeam(player, target, color);
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("rjoin")) {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /bw rjoin {имя арены}");
+                    return true;
+                }
+                Arena target = arenaManager.getArena(args[1]);
+                if (target == null) {
+                    player.sendMessage("§cАрена §f" + args[1] + " §cне найдена.");
+                    return true;
+                }
+                TeamColor randomTeam = target.pickRandomAvailableTeam();
+                gameManager.joinArenaWithTeam(player, target, randomTeam);
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("spectate")) {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /bw spectate {имя арены}");
+                    return true;
+                }
+                Arena target = arenaManager.getArena(args[1]);
+                if (target == null) {
+                    player.sendMessage("§cАрена §f" + args[1] + " §cне найдена.");
+                    return true;
+                }
+                gameManager.joinSpectator(player, target, null);
+                return true;
+            }
+            if (args[0].equalsIgnoreCase("pspectate")) {
+                if (args.length < 2) {
+                    player.sendMessage("§cИспользование: /bw pspectate {name or uuid of online player}");
+                    return true;
+                }
+                Player targetPlayer = findOnlinePlayer(args[1]);
+                if (targetPlayer == null) {
+                    player.sendMessage("§cИгрок §f" + args[1] + " §cне найден в сети.");
+                    return true;
+                }
+                Arena targetArena = arenaManager.getPlayerArena(targetPlayer.getUniqueId());
+                if (targetArena == null || targetArena.getState() != ArenaState.INGAME) {
+                    player.sendMessage("§cЭтот игрок сейчас не находится в активной игре.");
+                    return true;
+                }
+                gameManager.joinSpectator(player, targetArena, targetPlayer.getLocation());
                 return true;
             }
             if (args[0].equalsIgnoreCase("team") || args[0].equalsIgnoreCase("teams")) {
@@ -204,13 +289,35 @@ public class BedWarsPlugin extends JavaPlugin {
                 player.sendMessage("§aГолограммы топов обновлены.");
                 return true;
             }
-            player.sendMessage("§dBedWars §7— игрокам: §f/bw menu§7, §f/bw team§7, §f/bw leave");
-            if (configManager.isAdmin(player)) {
-                player.sendMessage("§eАдмин/Dev: §f/bw dev [id]§7, §f/bw worlds§7, §f/bw tp <world>§7, §f/bw create <id> <world> <size> <teams...>§7, §f/bw delete <id>§7, §f/bw edit <id>§7, §f/bw setwait§7, §f/bw setspawn <color>§7, §f/bw setbed <color>§7, §f/bw addspawner <base|diamond|emerald>§7, §f/bw clearspawners <type>§7, §f/bw addnpc <shop|upgrade>§7, §f/bw savetemplate [world]§7, §f/bw setlobby§7, §f/bw info [id]§7, §f/bw reload");
-            }
+            sendCleanHelp(player);
             return true;
         }
         return false;
+    }
+
+    private void sendCleanHelp(Player player) {
+        player.sendMessage("§e/bw join {имя арены} {имя команды} §7- зайти на арену в определённую команду");
+        player.sendMessage("§e/bw rjoin {имя арены} §7- зайти на арену в случайную команду");
+        player.sendMessage("§e/bw spectate {имя арены} §7- зайти на арену в качестве наблюдателя");
+        player.sendMessage("§e/bw pspectate {name or uuid of online player} §7- зайти на арену для наблюдения за игроком");
+        player.sendMessage("§e/bw gui {режим} §7- открывает gui для выбора арены");
+        player.sendMessage("§e/bw fastjoin {режим} §7- зайти на самую заполненную доступную арену");
+        if (configManager.isAdmin(player)) {
+            player.sendMessage("§dАдмин: §f/bw dev §7— открыть меню и инструменты разработчика");
+        }
+    }
+
+    private Player findOnlinePlayer(String query) {
+        Player byName = Bukkit.getPlayerExact(query);
+        if (byName != null) {
+            return byName;
+        }
+        try {
+            java.util.UUID uuid = java.util.UUID.fromString(query);
+            return Bukkit.getPlayer(uuid);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     public ArenaManager getArenaManager() {

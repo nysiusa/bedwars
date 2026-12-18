@@ -155,27 +155,9 @@ public class MenuListener implements Listener {
     }
 
     private void joinWithTeam(Player player, Arena arena, TeamColor chosen) {
-        if (!arena.getState().isJoinable() || arena.isFull()) {
-            player.sendMessage("§cАрена §f" + arena.getId() + " §cсейчас недоступна или заполнена.");
+        if (!gameManager.joinArenaWithTeam(player, arena, chosen)) {
             player.closeInventory();
-            return;
         }
-        if (arena.getTeamSizeCurrent(chosen) >= arena.getTeamSize()) {
-            player.sendMessage("§cКоманда " + chosen.getColoredName() + " §cуже заполнена!");
-            return;
-        }
-        if (!arenaManager.joinArena(player, arena)) {
-            player.sendMessage("§cНе удалось подключиться к арене §f" + arena.getId() + "§c.");
-            player.closeInventory();
-            return;
-        }
-        arena.selectTeam(player, chosen);
-        player.closeInventory();
-        player.sendMessage(Messages.joinedArenaSelf(arena.getId()));
-        gameManager.broadcast(arena, Messages.playerJoinedWaiting(player.getName(), arena.getOnlineCount(), arena.getMaxPlayers()));
-        LobbyListener.giveArenaWaitingItems(player);
-        gameManager.updateArenaScoreboards(arena);
-        gameManager.checkStartCountdown(arena);
     }
 
     private void handleTeamMenuClick(Player player, int rawSlot) {

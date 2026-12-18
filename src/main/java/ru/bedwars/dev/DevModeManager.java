@@ -1,22 +1,32 @@
 package ru.bedwars.dev;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.ItemStack;
 import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
 import ru.bedwars.config.ConfigManager;
 import ru.bedwars.game.GameManager;
+import ru.bedwars.gui.DevMenu;
 import ru.bedwars.listener.LobbyListener;
 import ru.bedwars.npc.NpcManager;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -24,13 +34,24 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class DevModeManager {
+public class DevModeManager implements Listener {
+    private static final String TOOL_MENU = "§e§lМеню разработчика";
+    private static final String TOOL_COLOR_PREFIX = "§a§lЦвет команды: ";
+    private static final String TOOL_BED_PREFIX = "§c§lКровать (";
+    private static final String TOOL_SPAWN_PREFIX = "§b§lСпавн (";
+    private static final String TOOL_BASE = "§f§l+ Спавнер базы";
+    private static final String TOOL_DIAMOND = "§b§l+ Спавнер алмазов";
+    private static final String TOOL_EMERALD = "§a§l+ Спавнер изумрудов";
+    private static final String TOOL_NPC = "§6§l+ NPC (ПКМ Магазин / Shift+ПКМ Улучш.)";
+    private static final String TOOL_EXIT = "§c§lВыйти из Dev-режима";
+
     private final ConfigManager configManager;
     private final ArenaManager arenaManager;
     private final NpcManager npcManager;
 
     // "" = общий режим разработчика, иначе ID редактируемой арены
     private final Map<UUID, String> devEditors = new ConcurrentHashMap<>();
+    private final Map<UUID, TeamColor> selectedColors = new ConcurrentHashMap<>();
 
     public DevModeManager(ConfigManager configManager, ArenaManager arenaManager, NpcManager npcManager) {
         this.configManager = configManager;
@@ -47,26 +68,349 @@ public class DevModeManager {
         return (id == null || id.isEmpty()) ? null : id;
     }
 
+    public TeamColor getSelectedColor(UUID uuid) {
+        TeamColor cached = selectedColors.get(uuid);
+        if (cached != null) {
+            return cached;
+        }
+        String arenaId = getEditedArenaId(uuid);
+        Arena arena = arenaId != null ? arenaManager.getArena(arenaId) : null;
+        if (arena != null && !arena.getTeamColors().isEmpty()) {
+            TeamColor first = arena.getTeamColors().get(0);
+            selectedColors.put(uuid, first);
+            return first;
+        }
+        return TeamColor.GREEN;
+    }
+
     public void remove(UUID uuid) {
         devEditors.remove(uuid);
+        selectedColors.remove(uuid);
     }
 
     public void enterDevMode(Player player, String arenaId) {
-        devEditors.put(player.getUniqueId(), arenaId != null ? arenaId : "");
+        UUID uuid = player.getUniqueId();
+        devEditors.put(uuid, arenaId != null ? arenaId : "");
+        if (arenaId != null && !arenaId.isEmpty()) {
+            Arena arena = arenaManager.getArena(arenaId);
+            if (arena != null && !arena.getTeamColors().isEmpty()) {
+                selectedColors.put(uuid, arena.getTeamColors().get(0));
+            }
+        }
         player.setGameMode(GameMode.CREATIVE);
         player.setAllowFlight(true);
         player.setFlying(true);
+        giveDevHotbar(player);
     }
 
     public void exitDevMode(Player player) {
-        devEditors.remove(player.getUniqueId());
+        remove(player.getUniqueId());
         player.setGameMode(GameMode.SURVIVAL);
         player.setFlying(false);
         player.setAllowFlight(false);
+        player.getInventory().clear();
         Location lobby = configManager.getLobbySpawnLocation();
         if (lobby != null && player.getWorld().equals(lobby.getWorld())) {
             LobbyListener.giveLobbyItems(player);
         }
+    }
+
+    public void giveDevHotbar(Player player) {
+        TeamColor color = getSelectedColor(player.getUniqueId());
+        player.getInventory().setItem(0, DevMenu.makeItem(Material.BOOK, 1, (short) 0, TOOL_MENU,
+                Arrays.asList("§7ПКМ — открыть меню разработчика")));
+        player.getInventory().setItem(1, DevMenu.makeItem(Material.WOOL, 1, color.getWoolData(),
+                TOOL_COLOR_PREFIX + color.getColoredName(),
+                Arrays.asList("§7ПКМ — выбрать цвет и команды")));
+        player.getInventory().setItem(2, DevMenu.makeItem(Material.BED, 1, (short) 0,
+                TOOL_BED_PREFIX + color.getColoredName() + "§c§l)",
+                Arrays.asList("§7ПКМ — отметить кровать выбранного цвета")));
+        player.getInventory().setItem(3, DevMenu.makeItem(Material.COMPASS, 1, (short) 0,
+                TOOL_SPAWN_PREFIX + color.getColoredName() + "§b§l)",
+                Arrays.asList("§7ПКМ — спавн команды", "§7Shift+ПКМ — точка ожидания")));
+        player.getInventory().setItem(4, DevMenu.makeItem(Material.IRON_INGOT, 1, (short) 0, TOOL_BASE,
+                Arrays.asList("§7ПКМ — добавить спавнер базы")));
+        player.getInventory().setItem(5, DevMenu.makeItem(Material.DIAMOND, 1, (short) 0, TOOL_DIAMOND,
+                Arrays.asList("§7ПКМ — добавить спавнер алмазов")));
+        player.getInventory().setItem(6, DevMenu.makeItem(Material.EMERALD, 1, (short) 0, TOOL_EMERALD,
+                Arrays.asList("§7ПКМ — добавить спавнер изумрудов")));
+        player.getInventory().setItem(7, DevMenu.makeItem(Material.GOLD_INGOT, 1, (short) 0, TOOL_NPC,
+                Arrays.asList("§7ПКМ — Магазин", "§7Shift+ПКМ — Улучшения")));
+        player.getInventory().setItem(8, DevMenu.makeItem(Material.REDSTONE, 1, (short) 0, TOOL_EXIT,
+                Arrays.asList("§7ПКМ — выйти из режима разработчика")));
+        player.updateInventory();
+    }
+
+    @EventHandler
+    public void onInteract(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        Player player = event.getPlayer();
+        if (!isInDevMode(player.getUniqueId())) {
+            return;
+        }
+        ItemStack item = event.getItem();
+        if (item == null || !item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) {
+            return;
+        }
+        String name = item.getItemMeta().getDisplayName();
+        if (TOOL_MENU.equals(name)) {
+            event.setCancelled(true);
+            openMainMenu(player);
+        } else if (name.startsWith(TOOL_COLOR_PREFIX)) {
+            event.setCancelled(true);
+            openTeamsMenu(player);
+        } else if (name.startsWith(TOOL_BED_PREFIX)) {
+            event.setCancelled(true);
+            Arena arena = requireEditedArena(player);
+            if (arena != null) {
+                setTeamBed(player, arena, getSelectedColor(player.getUniqueId()));
+            }
+        } else if (name.startsWith(TOOL_SPAWN_PREFIX)) {
+            event.setCancelled(true);
+            Arena arena = requireEditedArena(player);
+            if (arena != null) {
+                if (player.isSneaking()) {
+                    setWaitingSpawn(player, arena);
+                } else {
+                    setTeamSpawn(player, arena, getSelectedColor(player.getUniqueId()));
+                }
+            }
+        } else if (TOOL_BASE.equals(name)) {
+            event.setCancelled(true);
+            Arena arena = requireEditedArena(player);
+            if (arena != null) {
+                addSpawner(player, arena, "base");
+            }
+        } else if (TOOL_DIAMOND.equals(name)) {
+            event.setCancelled(true);
+            Arena arena = requireEditedArena(player);
+            if (arena != null) {
+                addSpawner(player, arena, "diamond");
+            }
+        } else if (TOOL_EMERALD.equals(name)) {
+            event.setCancelled(true);
+            Arena arena = requireEditedArena(player);
+            if (arena != null) {
+                addSpawner(player, arena, "emerald");
+            }
+        } else if (TOOL_NPC.equals(name)) {
+            event.setCancelled(true);
+            Arena arena = requireEditedArena(player);
+            if (arena != null) {
+                addNpc(player, arena, player.isSneaking() ? "upgrade" : "shop");
+            }
+        } else if (TOOL_EXIT.equals(name)) {
+            event.setCancelled(true);
+            exitDevMode(player);
+            player.sendMessage("§eРежим разработчика выключен.");
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player)) {
+            return;
+        }
+        String title = event.getView().getTitle();
+        if (!DevMenu.isDevMenuTitle(title)) {
+            return;
+        }
+        event.setCancelled(true);
+        Player player = (Player) event.getWhoClicked();
+        if (!configManager.isAdmin(player)) {
+            player.closeInventory();
+            return;
+        }
+        ItemStack clicked = event.getCurrentItem();
+        if (clicked == null || clicked.getType() == Material.AIR) {
+            return;
+        }
+
+        int slot = event.getRawSlot();
+        if (DevMenu.MAIN_TITLE.equals(title)) {
+            handleMainMenuClick(player, slot);
+        } else if (DevMenu.ARENAS_TITLE.equals(title)) {
+            handleArenasMenuClick(player, slot, clicked, event.getClick());
+        } else if (DevMenu.TEAMS_TITLE.equals(title)) {
+            handleTeamsMenuClick(player, slot, event.getClick());
+        } else if (DevMenu.WORLDS_TITLE.equals(title)) {
+            handleWorldsMenuClick(player, slot, clicked);
+        } else if (DevMenu.SPAWNERS_TITLE.equals(title)) {
+            handleSpawnersMenuClick(player, slot, event.getClick());
+        } else if (DevMenu.COMMANDS_TITLE.equals(title)) {
+            if (slot == 22) {
+                openMainMenu(player);
+            }
+        }
+    }
+
+    private void handleMainMenuClick(Player player, int slot) {
+        String id = getEditedArenaId(player.getUniqueId());
+        Arena active = id != null ? arenaManager.getArena(id) : null;
+        if (slot == 10) {
+            player.openInventory(DevMenu.createArenas(arenaManager, id));
+        } else if (slot == 11) {
+            openTeamsMenu(player);
+        } else if (slot == 12) {
+            player.openInventory(DevMenu.createWorlds(arenaManager));
+        } else if (slot == 14) {
+            player.openInventory(DevMenu.createSpawners(active));
+        } else if (slot == 15) {
+            String worldName = player.getWorld().getName();
+            boolean ok = arenaManager.saveWorldAsTemplate(worldName);
+            player.sendMessage(ok
+                    ? "§aМир §f" + worldName + " §aсохранён как шаблон!"
+                    : "§cНе удалось сохранить шаблон мира §f" + worldName + "§c.");
+            player.closeInventory();
+        } else if (slot == 16) {
+            player.openInventory(DevMenu.createCommands());
+        }
+    }
+
+    private void handleArenasMenuClick(Player player, int slot, ItemStack clicked, ClickType click) {
+        if (slot == 49) {
+            openMainMenu(player);
+            return;
+        }
+        if (clicked.getType() != Material.FIREWORK_CHARGE || !clicked.hasItemMeta() || !clicked.getItemMeta().hasDisplayName()) {
+            return;
+        }
+        String rawName = ChatColor.stripColor(clicked.getItemMeta().getDisplayName()).replace("★ ", "").trim();
+        Arena arena = arenaManager.getArena(rawName);
+        if (arena == null) {
+            return;
+        }
+        if (click == ClickType.SHIFT_RIGHT) {
+            arenaManager.removeArena(arena.getId());
+            player.sendMessage("§eАрена §f" + arena.getId() + " §eудалена.");
+            if (arena.getId().equalsIgnoreCase(getEditedArenaId(player.getUniqueId()))) {
+                devEditors.put(player.getUniqueId(), "");
+            }
+            player.openInventory(DevMenu.createArenas(arenaManager, getEditedArenaId(player.getUniqueId())));
+            return;
+        }
+        enterDevMode(player, arena.getId());
+        teleportToArenaEditWorld(player, arena);
+        player.closeInventory();
+        printArenaInfo(player, arena);
+    }
+
+    private void handleTeamsMenuClick(Player player, int slot, ClickType click) {
+        if (slot == 22) {
+            openMainMenu(player);
+            return;
+        }
+        TeamColor[] all = TeamColor.values();
+        if (slot < 0 || slot >= all.length) {
+            return;
+        }
+        TeamColor color = all[slot];
+        String id = getEditedArenaId(player.getUniqueId());
+        Arena arena = id != null ? arenaManager.getArena(id) : null;
+
+        if (click.isRightClick() && arena != null) {
+            if (arena.getTeamColors().size() <= 2) {
+                player.sendMessage("§cНа арене должно оставаться минимум 2 команды.");
+                return;
+            }
+            if (arena.removeTeamColor(color)) {
+                arenaManager.saveArenas();
+                player.sendMessage("§eКоманда " + color.getColoredName() + " §eубрана из арены §f" + arena.getId() + "§e.");
+                if (getSelectedColor(player.getUniqueId()) == color && !arena.getTeamColors().isEmpty()) {
+                    selectedColors.put(player.getUniqueId(), arena.getTeamColors().get(0));
+                }
+                giveDevHotbar(player);
+                openTeamsMenu(player);
+            }
+            return;
+        }
+
+        if (arena != null && !arena.getTeamColors().contains(color)) {
+            arena.addTeamColor(color);
+            arenaManager.saveArenas();
+            player.sendMessage("§aКоманда " + color.getColoredName() + " §aдобавлена в арену §e" + arena.getId() + "§a!");
+        }
+        selectedColors.put(player.getUniqueId(), color);
+        giveDevHotbar(player);
+        player.sendMessage("§aВыбран цвет: " + color.getColoredName());
+        openTeamsMenu(player);
+    }
+
+    private void handleWorldsMenuClick(Player player, int slot, ItemStack clicked) {
+        if (slot == 49) {
+            openMainMenu(player);
+            return;
+        }
+        if (!clicked.hasItemMeta() || !clicked.getItemMeta().hasDisplayName()) {
+            return;
+        }
+        String worldName = ChatColor.stripColor(clicked.getItemMeta().getDisplayName()).trim();
+        teleportAdminToWorld(player, worldName);
+        player.closeInventory();
+    }
+
+    private void handleSpawnersMenuClick(Player player, int slot, ClickType click) {
+        if (slot == 22) {
+            openMainMenu(player);
+            return;
+        }
+        Arena arena = requireEditedArena(player);
+        if (arena == null) {
+            player.closeInventory();
+            return;
+        }
+        if (slot == 10) {
+            if (click.isRightClick()) {
+                int removed = arena.clearSpawners("base");
+                arenaManager.saveArenas();
+                player.sendMessage("§eУдалено базовых спавнеров: §f" + removed);
+            } else {
+                addSpawner(player, arena, "base");
+            }
+            player.openInventory(DevMenu.createSpawners(arena));
+        } else if (slot == 11) {
+            if (click.isRightClick()) {
+                int removed = arena.clearSpawners("diamond");
+                arenaManager.saveArenas();
+                player.sendMessage("§eУдалено спавнеров алмазов: §f" + removed);
+            } else {
+                addSpawner(player, arena, "diamond");
+            }
+            player.openInventory(DevMenu.createSpawners(arena));
+        } else if (slot == 12) {
+            if (click.isRightClick()) {
+                int removed = arena.clearSpawners("emerald");
+                arenaManager.saveArenas();
+                player.sendMessage("§eУдалено спавнеров изумрудов: §f" + removed);
+            } else {
+                addSpawner(player, arena, "emerald");
+            }
+            player.openInventory(DevMenu.createSpawners(arena));
+        } else if (slot == 14) {
+            addNpc(player, arena, "shop");
+            player.openInventory(DevMenu.createSpawners(arena));
+        } else if (slot == 15) {
+            addNpc(player, arena, "upgrade");
+            player.openInventory(DevMenu.createSpawners(arena));
+        } else if (slot == 16) {
+            setWaitingSpawn(player, arena);
+            player.openInventory(DevMenu.createSpawners(arena));
+        }
+    }
+
+    private void openMainMenu(Player player) {
+        String id = getEditedArenaId(player.getUniqueId());
+        Arena active = id != null ? arenaManager.getArena(id) : null;
+        player.openInventory(DevMenu.createMain(active, getSelectedColor(player.getUniqueId())));
+    }
+
+    private void openTeamsMenu(Player player) {
+        String id = getEditedArenaId(player.getUniqueId());
+        Arena active = id != null ? arenaManager.getArena(id) : null;
+        player.openInventory(DevMenu.createTeams(active, getSelectedColor(player.getUniqueId())));
     }
 
     public boolean handleAdminCommand(Player player, String[] args) {
@@ -102,7 +446,8 @@ public class DevModeManager {
                 handleEdit(player, args);
                 return true;
             case "setwait":
-                handleSetWait(player);
+                Arena waitArena = requireEditedArena(player);
+                if (waitArena != null) setWaitingSpawn(player, waitArena);
                 return true;
             case "setspawn":
                 handleSetSpawn(player, args);
@@ -177,8 +522,7 @@ public class DevModeManager {
             player.sendMessage("§eРежим разработчика выключен.");
         } else {
             enterDevMode(player, "");
-            player.sendMessage("§aРежим разработчика включён (CREATIVE, защита блоков снята).");
-            player.sendMessage("§7Подсказка: §f/bw edit <id>§7, §f/bw create <id> <world> <teamSize> <teams...>§7, §f/bw worlds§7, §f/bw tp <world>");
+            player.sendMessage("§aРежим разработчика включён! Откройте §eкнигу §aв слоте 1 для меню.");
         }
     }
 
@@ -206,7 +550,10 @@ public class DevModeManager {
             player.sendMessage("§cИспользование: /bw tp <world>");
             return;
         }
-        String worldName = args[1];
+        teleportAdminToWorld(player, args[1]);
+    }
+
+    private void teleportAdminToWorld(Player player, String worldName) {
         World world = arenaManager.loadOrGetWorldForAdmin(worldName);
         if (world == null) {
             player.sendMessage("§cМир §f" + worldName + " §cне найден (нет папки с level.dat и шаблона).");
@@ -230,6 +577,18 @@ public class DevModeManager {
         player.sendMessage("§aТелепорт в мир §f" + world.getName() + "§a.");
     }
 
+    private void teleportToArenaEditWorld(Player player, Arena arena) {
+        World world = arenaManager.loadOrGetWorldForAdmin(arena.getWorldName());
+        if (world != null) {
+            Location target = new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ());
+            GameManager.safeTeleport(player, target);
+            player.setAllowFlight(true);
+            player.setFlying(true);
+        } else {
+            player.sendMessage("§eВнимание: мир §f" + arena.getWorldName() + " §eещё не найден на диске.");
+        }
+    }
+
     private void handleCreate(Player player, String[] args) {
         if (args.length < 6) {
             player.sendMessage("§cИспользование: /bw create <id> <world> <teamSize> <team1> <team2> [team3...]");
@@ -251,7 +610,7 @@ public class DevModeManager {
 
         List<TeamColor> teams = new ArrayList<>();
         for (int i = 4; i < args.length; i++) {
-            TeamColor tc = parseTeam(args[i]);
+            TeamColor tc = TeamColor.parse(args[i]);
             if (tc == null) {
                 player.sendMessage("§cНеизвестный цвет команды: §f" + args[i]);
                 return;
@@ -279,7 +638,7 @@ public class DevModeManager {
         arenaManager.addArena(arena);
         arenaManager.saveArenas();
         enterDevMode(player, arena.getId());
-        player.sendMessage("§aАрена §e" + id + " §aсоздана и сохранена в arenas.yml! Вы в режиме редактирования.");
+        player.sendMessage("§aАрена §e" + id + " §aсоздана и сохранена в arenas.yml!");
         printArenaInfo(player, arena);
     }
 
@@ -312,24 +671,12 @@ public class DevModeManager {
             return;
         }
         enterDevMode(player, arena.getId());
-        World world = arenaManager.loadOrGetWorldForAdmin(arena.getWorldName());
-        if (world != null) {
-            Location target = new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ());
-            GameManager.safeTeleport(player, target);
-            player.setAllowFlight(true);
-            player.setFlying(true);
-        } else {
-            player.sendMessage("§eВнимание: мир §f" + arena.getWorldName() + " §eещё не найден на диске.");
-        }
+        teleportToArenaEditWorld(player, arena);
         player.sendMessage("§aВы редактируете арену §e" + arena.getId() + "§a.");
         printArenaInfo(player, arena);
     }
 
-    private void handleSetWait(Player player) {
-        Arena arena = requireEditedArena(player);
-        if (arena == null) {
-            return;
-        }
+    private void setWaitingSpawn(Player player, Arena arena) {
         Location l = player.getLocation();
         arena.setWaitingSpawn(l.getX(), l.getY(), l.getZ());
         arenaManager.saveArenas();
@@ -346,10 +693,17 @@ public class DevModeManager {
             player.sendMessage("§cИспользование: /bw setspawn <color>");
             return;
         }
-        TeamColor color = parseTeam(args[1]);
-        if (color == null || !arena.getTeamColors().contains(color)) {
-            player.sendMessage("§cКоманда §f" + args[1] + " §cне принадлежит арене §e" + arena.getId() + "§c.");
+        TeamColor color = TeamColor.parse(args[1]);
+        if (color == null) {
+            player.sendMessage("§cНеизвестный цвет: §f" + args[1]);
             return;
+        }
+        setTeamSpawn(player, arena, color);
+    }
+
+    private void setTeamSpawn(Player player, Arena arena, TeamColor color) {
+        if (!arena.getTeamColors().contains(color)) {
+            arena.addTeamColor(color);
         }
         Arena.Coords coords = Arena.Coords.fromLocation(player.getLocation());
         arena.setTeamSpawnCoords(color, coords);
@@ -368,15 +722,22 @@ public class DevModeManager {
             player.sendMessage("§cИспользование: /bw setbed <color>");
             return;
         }
-        TeamColor color = parseTeam(args[1]);
-        if (color == null || !arena.getTeamColors().contains(color)) {
-            player.sendMessage("§cКоманда §f" + args[1] + " §cне принадлежит арене §e" + arena.getId() + "§c.");
+        TeamColor color = TeamColor.parse(args[1]);
+        if (color == null) {
+            player.sendMessage("§cНеизвестный цвет: §f" + args[1]);
             return;
         }
+        setTeamBed(player, arena, color);
+    }
+
+    private void setTeamBed(Player player, Arena arena, TeamColor color) {
         Block bedBlock = findTargetBed(player);
         if (bedBlock == null) {
             player.sendMessage("§cНаведите прицел на кровать (до 6 блоков) или встаньте на неё.");
             return;
+        }
+        if (!arena.getTeamColors().contains(color)) {
+            arena.addTeamColor(color);
         }
         arena.setTeamBedCoords(color, Arena.Coords.fromBlock(bedBlock.getLocation()));
         arena.bindWorld(bedBlock.getWorld());
@@ -394,7 +755,10 @@ public class DevModeManager {
             player.sendMessage("§cИспользование: /bw addspawner <base|diamond|emerald>");
             return;
         }
-        String type = args[1].toLowerCase(Locale.ROOT);
+        addSpawner(player, arena, args[1].toLowerCase(Locale.ROOT));
+    }
+
+    private void addSpawner(Player player, Arena arena, String type) {
         Block block = player.getLocation().getBlock();
         if (block.getType() == Material.AIR) {
             block = block.getRelative(0, -1, 0);
@@ -446,7 +810,10 @@ public class DevModeManager {
             player.sendMessage("§cИспользование: /bw addnpc <shop|upgrade>");
             return;
         }
-        String type = args[1].toLowerCase(Locale.ROOT);
+        addNpc(player, arena, args[1].toLowerCase(Locale.ROOT));
+    }
+
+    private void addNpc(Player player, Arena arena, String type) {
         Location loc = player.getLocation();
         Arena.Coords coords = Arena.Coords.fromLocation(loc);
 
@@ -503,7 +870,7 @@ public class DevModeManager {
     private Arena requireEditedArena(Player player) {
         String id = getEditedArenaId(player.getUniqueId());
         if (id == null) {
-            player.sendMessage("§cСначала выберите арену командой §f/bw edit <id> §cили создайте новую §f/bw create ...");
+            player.sendMessage("§cСначала выберите арену в §eкниге §c(или §f/bw edit <id>§c).");
             return null;
         }
         Arena arena = arenaManager.getArena(id);
@@ -549,16 +916,5 @@ public class DevModeManager {
             return below;
         }
         return null;
-    }
-
-    private static TeamColor parseTeam(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        try {
-            return TeamColor.valueOf(raw.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException ignored) {
-            return null;
-        }
     }
 }

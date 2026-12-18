@@ -62,7 +62,8 @@ src/main/java/ru/bedwars/
 │   ├── GameManager.java            # Countdown, spawner loop, locator, death/respawn & reset
 │   └── Messages.java               # Chat formatting, randomized kill/void messages & end summary
 ├── gui/
-│   ├── ArenaSelectorMenu.java      # 54-slot arena selector GUI
+│   ├── ArenaSelectorMenu.java      # 54-slot arena selector GUI (with mode filter)
+│   ├── DevMenu.java                # Categorized Dev/Editor GUI (arenas, wool teams, worlds, spawners, commands)
 │   ├── TeamSelectorMenu.java       # 18-slot team selector GUI
 │   └── ShopMenu.java               # Villager shop & upgrades GUI
 ├── hologram/
@@ -96,6 +97,12 @@ src/main/java/ru/bedwars/
 | `/arenas` | Open the Arena Selector GUI |
 | `/teams` | Open the Team Selector GUI (when in an arena) |
 | `/spawn` | Silently teleport to the lobby spawn |
+| `/bw join <arena> <team>` | Join an arena in a specific team (EN or RU name) |
+| `/bw rjoin <arena>` | Join an arena in a random balanced team |
+| `/bw spectate <arena>` | Join an active arena as a ghost spectator |
+| `/bw pspectate <name\|uuid>` | Spectate an online player in an active game |
+| `/bw gui [mode]` | Open the Arena Selector GUI (optionally filtered by mode) |
+| `/bw fastjoin [mode]` | Join the fullest available arena (optionally filtered by mode) |
 | `/bw menu` | Open the Arena Selector GUI |
 | `/bw team` | Open the Team Selector GUI |
 | `/bw leave` | Leave the current arena and return to lobby |

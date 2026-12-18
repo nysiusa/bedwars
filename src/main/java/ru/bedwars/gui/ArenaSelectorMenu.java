@@ -28,12 +28,20 @@ public final class ArenaSelectorMenu {
     }
 
     public static Inventory create(ArenaManager arenaManager) {
+        return create(arenaManager, null);
+    }
+
+    public static Inventory create(ArenaManager arenaManager, String modeFilter) {
         Inventory inv = Bukkit.createInventory(null, SIZE, TITLE);
+        String filter = modeFilter != null ? modeFilter.trim().toLowerCase(java.util.Locale.ROOT) : "";
 
         int waitingSlot = 0;
         int otherSlot = INGAME_START_SLOT;
 
         for (Arena arena : arenaManager.getSortedArenasForMenu()) {
+            if (!filter.isEmpty() && !arena.matchesMode(filter)) {
+                continue;
+            }
             if (arena.getState().isJoinable()) {
                 if (waitingSlot < MAX_WAITING_SLOTS) {
                     inv.setItem(waitingSlot++, createArenaItem(arena));
