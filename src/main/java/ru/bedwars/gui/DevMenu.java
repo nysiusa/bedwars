@@ -23,6 +23,7 @@ public final class DevMenu {
     public static final String TEAMS_TITLE = "Dev: Команды и цвета";
     public static final String WORLDS_TITLE = "Dev: Миры";
     public static final String SPAWNERS_TITLE = "Dev: Спавнеры и NPC";
+    public static final String WAIT_SPAWN_TITLE = "Dev: Точка ожидания";
     public static final String COMMANDS_TITLE = "Dev: Команды";
 
     private DevMenu() {
@@ -34,6 +35,7 @@ public final class DevMenu {
                 || TEAMS_TITLE.equals(title)
                 || WORLDS_TITLE.equals(title)
                 || SPAWNERS_TITLE.equals(title)
+                || WAIT_SPAWN_TITLE.equals(title)
                 || COMMANDS_TITLE.equals(title);
     }
 
@@ -220,10 +222,41 @@ public final class DevMenu {
         )));
 
         inv.setItem(16, makeItem(Material.COMPASS, 1, (short) 0, "§d§lТочка ожидания", Arrays.asList(
-                "§7Сохраняет текущую позицию",
-                "§7как точку ожидания арены."
+                "§7Нажмите, чтобы выбрать направление",
+                "§7взгляда (прямо, север, юг, восток, запад)",
+                "§7и сохранить текущую позицию."
         )));
 
+        inv.setItem(22, makeBackItem());
+        return inv;
+    }
+
+    public static Inventory createWaitSpawn(Arena activeArena) {
+        Inventory inv = Bukkit.createInventory(null, 27, WAIT_SPAWN_TITLE);
+        String current = activeArena != null
+                ? String.format(java.util.Locale.US, "§f%.1f, %.1f, %.1f §7(yaw=%.0f)",
+                        activeArena.getDefaultSpawnX(), activeArena.getDefaultSpawnY(),
+                        activeArena.getDefaultSpawnZ(), activeArena.getDefaultSpawnYaw())
+                : "§cНе выбрана";
+
+        inv.setItem(11, makeItem(Material.COMPASS, 1, (short) 0, "§a§lПрямо (как смотрю)", Arrays.asList(
+                "§7Текущая: " + current,
+                "",
+                "§7Сохранит ваши точные",
+                "§7координаты, yaw и pitch."
+        )));
+        inv.setItem(12, makeItem(Material.PAPER, 1, (short) 0, "§b§lСевер §7(-Z)", Arrays.asList(
+                "§7Поворот взгляда: §fyaw=180, pitch=0"
+        )));
+        inv.setItem(13, makeItem(Material.PAPER, 1, (short) 0, "§e§lЮг §7(+Z)", Arrays.asList(
+                "§7Поворот взгляда: §fyaw=0, pitch=0"
+        )));
+        inv.setItem(14, makeItem(Material.PAPER, 1, (short) 0, "§d§lВосток §7(+X)", Arrays.asList(
+                "§7Поворот взгляда: §fyaw=-90, pitch=0"
+        )));
+        inv.setItem(15, makeItem(Material.PAPER, 1, (short) 0, "§6§lЗапад §7(-X)", Arrays.asList(
+                "§7Поворот взгляда: §fyaw=90, pitch=0"
+        )));
         inv.setItem(22, makeBackItem());
         return inv;
     }

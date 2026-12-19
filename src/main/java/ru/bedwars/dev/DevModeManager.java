@@ -173,7 +173,7 @@ public class DevModeManager implements Listener {
             Arena arena = requireEditedArena(player);
             if (arena != null) {
                 if (player.isSneaking()) {
-                    setWaitingSpawn(player, arena);
+                    player.openInventory(DevMenu.createWaitSpawn(arena));
                 } else {
                     setTeamSpawn(player, arena, getSelectedColor(player.getUniqueId()));
                 }
@@ -240,6 +240,8 @@ public class DevModeManager implements Listener {
             handleWorldsMenuClick(player, slot, clicked);
         } else if (DevMenu.SPAWNERS_TITLE.equals(title)) {
             handleSpawnersMenuClick(player, slot, event.getClick());
+        } else if (DevMenu.WAIT_SPAWN_TITLE.equals(title)) {
+            handleWaitSpawnMenuClick(player, slot);
         } else if (DevMenu.COMMANDS_TITLE.equals(title)) {
             if (slot == 22) {
                 openMainMenu(player);
@@ -396,9 +398,35 @@ public class DevModeManager implements Listener {
             addNpc(player, arena, "upgrade");
             player.openInventory(DevMenu.createSpawners(arena));
         } else if (slot == 16) {
-            setWaitingSpawn(player, arena);
-            player.openInventory(DevMenu.createSpawners(arena));
+            player.openInventory(DevMenu.createWaitSpawn(arena));
         }
+    }
+
+    private void handleWaitSpawnMenuClick(Player player, int slot) {
+        Arena arena = requireEditedArena(player);
+        if (arena == null) {
+            player.closeInventory();
+            return;
+        }
+        if (slot == 22) {
+            player.openInventory(DevMenu.createSpawners(arena));
+            return;
+        }
+        Location l = player.getLocation();
+        if (slot == 11) {
+            setWaitingSpawn(player, arena, l.getYaw(), l.getPitch());
+        } else if (slot == 12) {
+            setWaitingSpawn(player, arena, 180.0f, 0.0f);
+        } else if (slot == 13) {
+            setWaitingSpawn(player, arena, 0.0f, 0.0f);
+        } else if (slot == 14) {
+            setWaitingSpawn(player, arena, -90.0f, 0.0f);
+        } else if (slot == 15) {
+            setWaitingSpawn(player, arena, 90.0f, 0.0f);
+        } else {
+            return;
+        }
+        player.closeInventory();
     }
 
     private void openMainMenu(Player player) {
@@ -445,10 +473,27 @@ public class DevModeManager implements Listener {
             case "edit":
                 handleEdit(player, args);
                 return true;
-            case "setwait":
+            case "setwait": {
                 Arena waitArena = requireEditedArena(player);
-                if (waitArena != null) setWaitingSpawn(player, waitArena);
+                if (waitArena != null) {
+                    Location l = player.getLocation();
+                    float yaw = l.getYaw();
+                    float pitch = l.getPitch();
+                    if (args.length >= 2) {
+                        Float dirYaw = parseDirectionYaw(args[1]);
+                        if (dirYaw == null) {
+                            player.sendMessage("§cНаправление: §fпрямо | север | юг | восток | запад");
+                            return true;
+                        }
+                        if (!Float.isNaN(dirYaw)) {
+                            yaw = dirYaw;
+                            pitch = 0.0f;
+                        }
+                    }
+                    setWaitingSpawn(player, waitArena, yaw, pitch);
+                }
                 return true;
+            }
             case "setspawn":
                 handleSetSpawn(player, args);
                 return true;
@@ -564,7 +609,8 @@ public class DevModeManager implements Listener {
         if (worldName.equalsIgnoreCase(configManager.getLobbyWorld()) && configManager.getLobbySpawnLocation() != null) {
             target = configManager.getLobbySpawnLocation();
         } else if (arena != null) {
-            target = new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ());
+            target = new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ(),
+                    arena.getDefaultSpawnYaw(), arena.getDefaultSpawnPitch());
         } else {
             target = world.getSpawnLocation().clone().add(0.5, 1.0, 0.5);
             if (target.getY() < 10.0) {
@@ -580,7 +626,8 @@ public class DevModeManager implements Listener {
     private void teleportToArenaEditWorld(Player player, Arena arena) {
         World world = arenaManager.loadOrGetWorldForAdmin(arena.getWorldName());
         if (world != null) {
-            Location target = new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ());
+            Location target = new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ(),
+                    arena.getDefaultSpawnYaw(), arena.getDefaultSpawnPitch());
             GameManager.safeTeleport(player, target);
             player.setAllowFlight(true);
             player.setFlying(true);
@@ -676,12 +723,58 @@ public class DevModeManager implements Listener {
         printArenaInfo(player, arena);
     }
 
-    private void setWaitingSpawn(Player player, Arena arena) {
+    private void setWaitingSpawn(Player player, Arena arena, float yaw, float pitch) {
         Location l = player.getLocation();
-        arena.setWaitingSpawn(l.getX(), l.getY(), l.getZ());
+        arena.setWaitingSpawn(l.getX(), l.getY(), l.getZ(), yaw, pitch);
         arenaManager.saveArenas();
         player.sendMessage("§aТочка ожидания арены §e" + arena.getId() + " §aобновлена: §f"
-                + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ());
+                + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ()
+                + " §7| Взгляд: §e" + getCardinalName(yaw)
+                + String.format(Locale.US, " §7(yaw=%.1f, pitch=%.1f)", yaw, pitch));
+    }
+
+    private static Float parseDirectionYaw(String raw) {
+        String key = raw.trim().toLowerCase(Locale.ROOT);
+        switch (key) {
+            case "прямо":
+            case "look":
+            case "forward":
+                return Float.NaN;
+            case "север":
+            case "north":
+            case "n":
+                return 180.0f;
+            case "юг":
+            case "south":
+            case "s":
+                return 0.0f;
+            case "восток":
+            case "east":
+            case "e":
+                return -90.0f;
+            case "запад":
+            case "west":
+            case "w":
+                return 90.0f;
+            default:
+                return null;
+        }
+    }
+
+    private static String getCardinalName(float yaw) {
+        float norm = yaw % 360.0f;
+        if (norm < 0) {
+            norm += 360.0f;
+        }
+        if (norm >= 315.0f || norm < 45.0f) {
+            return "Юг";
+        } else if (norm < 135.0f) {
+            return "Запад";
+        } else if (norm < 225.0f) {
+            return "Север";
+        } else {
+            return "Восток";
+        }
     }
 
     private void handleSetSpawn(Player player, String[] args) {
@@ -886,6 +979,8 @@ public class DevModeManager implements Listener {
         player.sendMessage("§eАрена: §f" + arena.getId() + " §7| Мир: §f" + arena.getWorldName() + " §7| Режим: §f" + arena.getModeName());
         player.sendMessage("§7Ожидание: §f" + String.format(Locale.US, "%.1f, %.1f, %.1f",
                 arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ())
+                + " §7(§e" + getCardinalName(arena.getDefaultSpawnYaw()) + "§7, yaw="
+                + String.format(Locale.US, "%.0f", arena.getDefaultSpawnYaw()) + ")"
                 + " §7| Шаблон: " + (arenaManager.hasTemplate(arena.getWorldName()) ? "§aЕсть" : "§cНет"));
         for (TeamColor color : arena.getTeamColors()) {
             boolean hasSpawn = arena.getTeamSpawnCoords(color) != null;

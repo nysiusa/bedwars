@@ -182,7 +182,8 @@ public class ArenaManager {
         }
         playerArenas.put(player.getUniqueId(), arena);
         Location dest = targetLoc != null ? targetLoc
-                : new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ());
+                : new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ(),
+                        arena.getDefaultSpawnYaw(), arena.getDefaultSpawnPitch());
         GameManager.safeTeleport(player, dest);
         return true;
     }
@@ -456,7 +457,8 @@ public class ArenaManager {
             player.sendMessage("§eМир §f" + arena.getWorldName() + " §eещё не добавлен на сервер.");
             return;
         }
-        Location target = new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ());
+        Location target = new Location(world, arena.getDefaultSpawnX(), arena.getDefaultSpawnY(), arena.getDefaultSpawnZ(),
+                arena.getDefaultSpawnYaw(), arena.getDefaultSpawnPitch());
         player.setFallDistance(0.0f);
         player.teleport(target);
         player.setFallDistance(0.0f);

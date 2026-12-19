@@ -225,6 +225,8 @@ public class ConfigManager {
             double wx = sec.getDouble("waiting-spawn.x", 0.5);
             double wy = sec.getDouble("waiting-spawn.y", 100.0);
             double wz = sec.getDouble("waiting-spawn.z", 0.5);
+            float wyaw = (float) sec.getDouble("waiting-spawn.yaw", 0.0);
+            float wpitch = (float) sec.getDouble("waiting-spawn.pitch", 0.0);
 
             List<TeamColor> teamColors = new ArrayList<>();
             ConfigurationSection teamsSec = sec.getConfigurationSection("teams");
@@ -249,6 +251,7 @@ public class ConfigManager {
                     teamSize, teamColors.size(), minPlayers, ArenaState.WAITING,
                     teamColors.toArray(new TeamColor[0])
             );
+            arena.setWaitingSpawn(wx, wy, wz, wyaw, wpitch);
 
             if (teamsSec != null) {
                 for (TeamColor color : teamColors) {
@@ -298,6 +301,8 @@ public class ConfigManager {
             cfg.set(base + ".waiting-spawn.x", arena.getDefaultSpawnX());
             cfg.set(base + ".waiting-spawn.y", arena.getDefaultSpawnY());
             cfg.set(base + ".waiting-spawn.z", arena.getDefaultSpawnZ());
+            cfg.set(base + ".waiting-spawn.yaw", (double) arena.getDefaultSpawnYaw());
+            cfg.set(base + ".waiting-spawn.pitch", (double) arena.getDefaultSpawnPitch());
 
             for (TeamColor color : arena.getTeamColors()) {
                 String tBase = base + ".teams." + color.name();

@@ -92,6 +92,8 @@ public class Arena {
     private double defaultSpawnX;
     private double defaultSpawnY;
     private double defaultSpawnZ;
+    private float defaultSpawnYaw = 0.0f;
+    private float defaultSpawnPitch = 0.0f;
     private String modeName;
     private final int teamSize;
     private int teamCount;
@@ -201,10 +203,24 @@ public class Arena {
         return defaultSpawnZ;
     }
 
+    public float getDefaultSpawnYaw() {
+        return defaultSpawnYaw;
+    }
+
+    public float getDefaultSpawnPitch() {
+        return defaultSpawnPitch;
+    }
+
     public void setWaitingSpawn(double x, double y, double z) {
+        setWaitingSpawn(x, y, z, this.defaultSpawnYaw, this.defaultSpawnPitch);
+    }
+
+    public void setWaitingSpawn(double x, double y, double z, float yaw, float pitch) {
         this.defaultSpawnX = x;
         this.defaultSpawnY = y;
         this.defaultSpawnZ = z;
+        this.defaultSpawnYaw = yaw;
+        this.defaultSpawnPitch = pitch;
     }
 
     /**
