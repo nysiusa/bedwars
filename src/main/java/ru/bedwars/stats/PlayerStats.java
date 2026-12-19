@@ -1,5 +1,9 @@
 package ru.bedwars.stats;
 
+import java.util.Collections;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
 public class PlayerStats {
     private String name;
     private int coins;
@@ -8,6 +12,8 @@ public class PlayerStats {
     private int deaths;
     private int games;
     private int bedsBroken;
+    private final Set<String> ownedKits = ConcurrentHashMap.newKeySet();
+    private String selectedKit = "";
 
     public PlayerStats() {
         this("Player", 0, 0, 0, 0, 0, 0);
@@ -79,5 +85,44 @@ public class PlayerStats {
 
     public void incrementBedsBroken() {
         this.bedsBroken++;
+    }
+
+    public boolean hasKit(String kitName) {
+        return kitName != null && ownedKits.contains(kitName.toUpperCase(java.util.Locale.ROOT));
+    }
+
+    public void addOwnedKit(String kitName) {
+        if (kitName != null && !kitName.isEmpty()) {
+            ownedKits.add(kitName.toUpperCase(java.util.Locale.ROOT));
+        }
+    }
+
+    public Set<String> getOwnedKits() {
+        return Collections.unmodifiableSet(ownedKits);
+    }
+
+    public void setOwnedKitsFromCsv(String csv) {
+        ownedKits.clear();
+        if (csv == null || csv.trim().isEmpty()) {
+            return;
+        }
+        for (String part : csv.split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) {
+                ownedKits.add(trimmed.toUpperCase(java.util.Locale.ROOT));
+            }
+        }
+    }
+
+    public String getOwnedKitsCsv() {
+        return String.join(",", ownedKits);
+    }
+
+    public String getSelectedKit() {
+        return selectedKit != null ? selectedKit : "";
+    }
+
+    public void setSelectedKit(String selectedKit) {
+        this.selectedKit = selectedKit != null ? selectedKit.toUpperCase(java.util.Locale.ROOT) : "";
     }
 }

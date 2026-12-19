@@ -62,6 +62,12 @@ public class LobbyListener implements Listener {
         wool.setItemMeta(woolMeta);
         player.getInventory().setItem(0, wool);
 
+        ItemStack clock = new ItemStack(Material.WATCH);
+        ItemMeta clockMeta = clock.getItemMeta();
+        clockMeta.setDisplayName(MenuListener.KIT_ITEM_NAME);
+        clock.setItemMeta(clockMeta);
+        player.getInventory().setItem(1, clock);
+
         ItemStack leaveBed = new ItemStack(Material.BED);
         ItemMeta bedMeta = leaveBed.getItemMeta();
         bedMeta.setDisplayName(MenuListener.LEAVE_BED_NAME);

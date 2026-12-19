@@ -23,12 +23,14 @@ import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
 import ru.bedwars.arena.TeamColor;
 import ru.bedwars.config.ConfigManager;
+import ru.bedwars.kit.KitType;
 import ru.bedwars.listener.LobbyListener;
 import ru.bedwars.listener.MenuListener;
 import ru.bedwars.npc.NpcManager;
 import ru.bedwars.scoreboard.ScoreboardManager;
 import ru.bedwars.stats.PlayerStats;
 import ru.bedwars.stats.StatsManager;
+import ru.bedwars.util.ItemUtil;
 import ru.bedwars.util.TitleUtil;
 
 import java.util.ArrayList;
@@ -171,6 +173,8 @@ public class GameManager {
             player.setAllowFlight(false);
             player.setFlying(false);
             safeTeleport(player, spawn);
+            applyKitOnStart(player, team);
+            TitleUtil.sendTitle(player, "§c§lСТАРТ", "§fЗащитите свои кровати!", 5, 40, 10);
             player.playSound(spawn, Sound.ENDERDRAGON_GROWL, 0.7f, 1.0f);
         }
 
@@ -322,7 +326,7 @@ public class GameManager {
             saveAndClearBedBlock(arena, otherHalf);
         }
 
-        int bedReward = configManager.getCoinsBedBreak();
+        int bedReward = applyRichBonus(breaker.getUniqueId(), configManager.getCoinsBedBreak());
         arena.setBedAlive(ownerTeam, false);
         arena.addMatchBed(breaker.getUniqueId());
         arena.addMatchCoins(breaker.getUniqueId(), bedReward);
@@ -399,6 +403,15 @@ public class GameManager {
 
         TeamColor team = arena.getPlayerTeam(uuid);
         boolean canRespawn = team != null && arena.isBedAlive(team);
+        boolean risenTriggered = false;
+
+        if (!canRespawn && team != null && !arena.hasUsedRisenRespawn(uuid) && getSelectedKit(uuid) == KitType.RISEN) {
+            if (java.util.concurrent.ThreadLocalRandom.current().nextInt(100) < 20) {
+                arena.markUsedRisenRespawn(uuid);
+                canRespawn = true;
+                risenTriggered = true;
+            }
+        }
 
         if (canRespawn) {
             arena.saveGearForRespawn(player);
@@ -415,7 +428,8 @@ public class GameManager {
         statsManager.markDirty(uuid);
 
         if (killerUuid != null && !killerUuid.equals(uuid) && arena.hasPlayer(killerUuid)) {
-            int reward = canRespawn ? configManager.getCoinsKill() : configManager.getCoinsFinalKill();
+            int baseReward = canRespawn ? configManager.getCoinsKill() : configManager.getCoinsFinalKill();
+            int reward = applyRichBonus(killerUuid, baseReward);
             arena.addMatchKill(killerUuid);
             arena.addMatchCoins(killerUuid, reward);
             PlayerStats kStats = statsManager.get(killerUuid);
@@ -426,7 +440,15 @@ public class GameManager {
             Player killer = Bukkit.getPlayer(killerUuid);
             if (killer != null) {
                 killer.sendMessage("§6+" + reward + " монет §7за " + (canRespawn ? "убийство!" : "финальное убийство!"));
+                if (getSelectedKit(killerUuid) == KitType.REGENERATOR && killer.isOnline() && arena.isAlivePlayer(killerUuid)) {
+                    killer.addPotionEffect(new PotionEffect(PotionEffectType.REGENERATION, 20 * 120, 0, false, true), true);
+                    killer.sendMessage("§aРегенератор: §fРегенерация I на 120 сек.!");
+                }
             }
+        }
+
+        if (risenTriggered) {
+            player.sendMessage("§dВосставший из ада: §aВам выпал шанс на ещё одно возрождение!");
         }
 
         if (canRespawn) {
@@ -459,6 +481,9 @@ public class GameManager {
                         player.setLevel(0);
                         player.setExp(0.0f);
                         arena.restoreGearOnRespawn(player);
+                        if (getSelectedKit(uuid) == KitType.WARRIOR) {
+                            player.getInventory().addItem(ItemUtil.makeUnbreakable(new ItemStack(Material.STONE_SWORD, 1)));
+                        }
                         TitleUtil.sendTitle(player, "§a§lВЫ ВОЗРОДИЛИСЬ!", "", 0, 20, 10);
                         player.playSound(player.getLocation(), Sound.LEVEL_UP, 0.7f, 1.3f);
                         if (arena.isLocatorIssued()) {
@@ -518,7 +543,7 @@ public class GameManager {
             TeamColor team = arena.getPlayerTeam(uuid);
             PlayerStats stats = statsManager.get(uuid);
             if (winner != null && team == winner) {
-                int winCoins = configManager.getCoinsWin();
+                int winCoins = applyRichBonus(uuid, configManager.getCoinsWin());
                 stats.incrementWins();
                 stats.addCoins(winCoins);
                 arena.addMatchCoins(uuid, winCoins);
@@ -868,6 +893,65 @@ public class GameManager {
         updateScoreboard(player);
         player.sendMessage(Messages.PREFIX + "Вы вошли на арену " + arena.getId() + " как наблюдатель.");
         return true;
+    }
+
+    private KitType getSelectedKit(UUID uuid) {
+        PlayerStats stats = statsManager.get(uuid);
+        if (stats == null) {
+            return null;
+        }
+        return KitType.parse(stats.getSelectedKit());
+    }
+
+    private int applyRichBonus(UUID uuid, int amount) {
+        if (amount > 0 && getSelectedKit(uuid) == KitType.RICH) {
+            return amount * 2;
+        }
+        return amount;
+    }
+
+    private void applyKitOnStart(Player player, TeamColor team) {
+        KitType kit = getSelectedKit(player.getUniqueId());
+        if (kit == null) {
+            return;
+        }
+        switch (kit) {
+            case WARRIOR:
+                player.getInventory().addItem(ItemUtil.makeUnbreakable(new ItemStack(Material.STONE_SWORD, 1)));
+                break;
+            case TELEPORTER: {
+                ItemStack tp = new ItemStack(Material.NETHER_STAR, 3);
+                ItemMeta meta = tp.getItemMeta();
+                meta.setDisplayName(KitType.TELEPORT_ITEM_NAME);
+                meta.setLore(java.util.Arrays.asList("§7ПКМ — телепорт на свою базу"));
+                tp.setItemMeta(meta);
+                player.getInventory().addItem(tp);
+                break;
+            }
+            case BUILDER: {
+                short woolData = team != null ? team.getWoolData() : (short) 0;
+                player.getInventory().addItem(new ItemStack(Material.WOOL, 64, woolData));
+                break;
+            }
+            case RUNNER:
+                player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20 * 60 * 5, 0, false, true), true);
+                break;
+            case MEDIC: {
+                ItemStack heal = new ItemStack(Material.POTION, 2);
+                ItemMeta meta = heal.getItemMeta();
+                meta.setDisplayName(KitType.HEAL_ITEM_NAME);
+                meta.setLore(java.util.Arrays.asList("§7ПКМ — исцелить всю команду"));
+                heal.setItemMeta(meta);
+                player.getInventory().addItem(heal);
+                break;
+            }
+            case SMUGGLER:
+                player.getInventory().addItem(new ItemStack(Material.IRON_INGOT, 32));
+                player.getInventory().addItem(new ItemStack(Material.GOLD_INGOT, 4));
+                break;
+            default:
+                break;
+        }
     }
 
     public static void safeTeleport(Player player, Location loc) {

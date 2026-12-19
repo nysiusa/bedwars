@@ -58,9 +58,9 @@ public class BedWarsPlugin extends JavaPlugin {
         }
         worldEnv.applyToAllLoadedWorlds();
 
-        getServer().getPluginManager().registerEvents(new MenuListener(arenaManager, gameManager), this);
+        getServer().getPluginManager().registerEvents(new MenuListener(arenaManager, gameManager, statsManager), this);
         getServer().getPluginManager().registerEvents(new LobbyListener(arenaManager, scoreboardManager, statsManager), this);
-        getServer().getPluginManager().registerEvents(new GameListener(arenaManager, gameManager, configManager, devModeManager), this);
+        getServer().getPluginManager().registerEvents(new GameListener(this, arenaManager, gameManager, configManager, devModeManager), this);
         getServer().getPluginManager().registerEvents(new ChatListener(arenaManager), this);
         getServer().getPluginManager().registerEvents(npcManager, this);
         getServer().getPluginManager().registerEvents(hologramManager, this);

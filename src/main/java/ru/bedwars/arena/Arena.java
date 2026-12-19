@@ -130,6 +130,7 @@ public class Arena {
     private final Map<UUID, Integer> matchCoins = new java.util.HashMap<>();
     private final Map<UUID, ItemStack[]> savedArmor = new java.util.HashMap<>();
     private final Map<UUID, ItemStack> savedShears = new java.util.HashMap<>();
+    private final Set<UUID> usedRisenRespawn = new HashSet<>();
 
     private ArenaState state;
     private int countdownSeconds = 10;
@@ -582,6 +583,14 @@ public class Arena {
         }
     }
 
+    public boolean hasUsedRisenRespawn(UUID uuid) {
+        return usedRisenRespawn.contains(uuid);
+    }
+
+    public void markUsedRisenRespawn(UUID uuid) {
+        usedRisenRespawn.add(uuid);
+    }
+
     public void restoreGearOnRespawn(Player player) {
         UUID uuid = player.getUniqueId();
         ItemStack[] armor = savedArmor.remove(uuid);
@@ -682,6 +691,7 @@ public class Arena {
         respawning.remove(uuid);
         savedArmor.remove(uuid);
         savedShears.remove(uuid);
+        usedRisenRespawn.remove(uuid);
         for (List<UUID> list : teams.values()) {
             list.remove(uuid);
         }
@@ -776,6 +786,7 @@ public class Arena {
         matchCoins.clear();
         savedArmor.clear();
         savedShears.clear();
+        usedRisenRespawn.clear();
         spawnerTicks = 0;
         locatorIssued = false;
         countdownSeconds = 10;

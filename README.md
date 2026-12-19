@@ -31,8 +31,9 @@ A lightweight, custom-built **BedWars** plugin for **PaperSpigot 1.8.8** (suppor
   - `plugins/BedWars/arenas.yml`: persistent arena definitions (world, mode, team size, waiting spawn, team spawns/beds, base/diamond/emerald spawners, shop/upgrade NPC coordinates).
   - In-game **Dev/Editor mode** for admins to list/teleport between worlds, create/delete/edit arenas, mark spawns/beds/spawners/NPCs, and save worlds as clean rollback templates (`templates/<world>`).
 
-- **Shop, Stats, Leaderboards, Scoreboards & Chat**
-  - Invulnerable villager NPCs for **Shop** (`Магазин`) and **Upgrades** (`Улучшения`).
+- **Shop, Kits, Stats, Leaderboards, Scoreboards & Chat**
+  - Full 7-tab **Villager Shop** (`Магазин`, 54 slots): Blocks (including blast-proof glass & obsidian), Weapons, Armor (team-colored leather, chainmail, iron, diamond — kept on death), Tools (pickaxes, axe, permanent shears), Bows, Potions (Speed II, Jump Boost V, Invisibility), and Misc (Golden Apple, Ender Pearl, Water Bucket, Fishing Rod, Fireball, auto-ignite TNT, Bridge Egg).
+  - 9 purchasable **Kits / Abilities** (`Способности`, Clock item in waiting lobby), persisted in SQLite (`player_kits`).
   - Local **SQLite (WAL mode)** database (`bedwars.db`) for crash-safe player statistics & coin economy, with periodic dirty-only async flushing, shutdown hook, and end-of-match summary (`Beds Broken`, `Kills / Deaths / K/D`, `Coins`).
   - Dynamic **Lobby Leaderboards** (ArmorStand holograms for Top Kills, Top Wins, and Top Beds Broken) refreshed in-place every 15 minutes with automatic cleanup of legacy map stands.
   - Dynamic sidebar **Scoreboards** for both Lobby and In-Game (live bed status `■` / `□` and alive team counts).
@@ -64,10 +65,13 @@ src/main/java/ru/bedwars/
 ├── gui/
 │   ├── ArenaSelectorMenu.java      # 54-slot arena selector GUI (with mode filter)
 │   ├── DevMenu.java                # Categorized Dev/Editor GUI (arenas, wool teams, worlds, spawners, commands)
+│   ├── KitMenu.java                # 9-slot Abilities/Kits selector GUI
 │   ├── TeamSelectorMenu.java       # 18-slot team selector GUI
-│   └── ShopMenu.java               # Villager shop & upgrades GUI
+│   └── ShopMenu.java               # 7-tab 54-slot villager shop & upgrades GUI
 ├── hologram/
 │   └── HologramManager.java        # Lobby top holograms & legacy ArmorStand cleanup
+├── kit/
+│   └── KitType.java                # 9 BedWars kit definitions
 ├── listener/
 │   ├── ChatListener.java           # Lobby / Team / Global (!) / Spectator chat
 │   ├── GameListener.java           # Block & farmland protection, bed break, chests, void & damage

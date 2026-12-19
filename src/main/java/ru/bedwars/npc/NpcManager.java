@@ -108,6 +108,6 @@ public class NpcManager implements Listener {
         }
 
         TeamColor color = arena != null ? arena.getPlayerTeam(player.getUniqueId()) : null;
-        player.openInventory(ShopMenu.createShop(color));
+        player.openInventory(ShopMenu.createShop(player, color));
     }
 }

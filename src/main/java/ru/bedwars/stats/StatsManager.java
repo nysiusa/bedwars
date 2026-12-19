@@ -90,6 +90,13 @@ public class StatsManager {
                                 "beds_broken INTEGER NOT NULL DEFAULT 0" +
                                 ")"
                 );
+                st.executeUpdate(
+                        "CREATE TABLE IF NOT EXISTS player_kits (" +
+                                "uuid TEXT PRIMARY KEY," +
+                                "selected_kit TEXT NOT NULL DEFAULT ''," +
+                                "owned_kits TEXT NOT NULL DEFAULT ''" +
+                                ")"
+                );
             }
         } catch (Exception e) {
             plugin.getLogger().severe("Failed to initialize SQLite database: " + e.getMessage());
@@ -151,6 +158,22 @@ public class StatsManager {
             }
         } catch (SQLException e) {
             plugin.getLogger().warning("Failed to load stats from SQLite: " + e.getMessage());
+        }
+        try (Statement st = connection.createStatement();
+             ResultSet rs = st.executeQuery("SELECT uuid, selected_kit, owned_kits FROM player_kits")) {
+            while (rs.next()) {
+                try {
+                    UUID uuid = UUID.fromString(rs.getString("uuid"));
+                    PlayerStats stats = statsMap.get(uuid);
+                    if (stats != null) {
+                        stats.setSelectedKit(rs.getString("selected_kit"));
+                        stats.setOwnedKitsFromCsv(rs.getString("owned_kits"));
+                    }
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+        } catch (SQLException e) {
+            plugin.getLogger().warning("Failed to load kits from SQLite: " + e.getMessage());
         }
     }
 
@@ -226,10 +249,13 @@ public class StatsManager {
     }
 
     private static PlayerStats copyOf(PlayerStats s) {
-        return new PlayerStats(
+        PlayerStats copy = new PlayerStats(
                 s.getName(), s.getCoins(), s.getWins(), s.getKills(),
                 s.getDeaths(), s.getGames(), s.getBedsBroken()
         );
+        copy.setSelectedKit(s.getSelectedKit());
+        copy.setOwnedKitsFromCsv(s.getOwnedKitsCsv());
+        return copy;
     }
 
     private void writeSnapshot(Map<UUID, PlayerStats> snapshot) {
@@ -237,13 +263,16 @@ public class StatsManager {
             if (connection == null || snapshot.isEmpty()) {
                 return;
             }
-            String sql = "INSERT OR REPLACE INTO player_stats (uuid, name, coins, wins, kills, deaths, games, beds_broken) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+            String statsSql = "INSERT OR REPLACE INTO player_stats (uuid, name, coins, wins, kills, deaths, games, beds_broken) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+            String kitsSql = "INSERT OR REPLACE INTO player_kits (uuid, selected_kit, owned_kits) VALUES (?, ?, ?)";
             try {
                 connection.setAutoCommit(false);
-                try (PreparedStatement ps = connection.prepareStatement(sql)) {
+                try (PreparedStatement ps = connection.prepareStatement(statsSql);
+                     PreparedStatement ks = connection.prepareStatement(kitsSql)) {
                     for (Map.Entry<UUID, PlayerStats> entry : snapshot.entrySet()) {
                         PlayerStats s = entry.getValue();
-                        ps.setString(1, entry.getKey().toString());
+                        String uuidStr = entry.getKey().toString();
+                        ps.setString(1, uuidStr);
                         ps.setString(2, s.getName());
                         ps.setInt(3, s.getCoins());
                         ps.setInt(4, s.getWins());
@@ -252,8 +281,14 @@ public class StatsManager {
                         ps.setInt(7, s.getGames());
                         ps.setInt(8, s.getBedsBroken());
                         ps.addBatch();
+
+                        ks.setString(1, uuidStr);
+                        ks.setString(2, s.getSelectedKit());
+                        ks.setString(3, s.getOwnedKitsCsv());
+                        ks.addBatch();
                     }
                     ps.executeBatch();
+                    ks.executeBatch();
                 }
                 connection.commit();
             } catch (SQLException e) {

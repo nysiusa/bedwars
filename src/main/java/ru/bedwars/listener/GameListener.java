@@ -1,10 +1,16 @@
 package ru.bedwars.listener;
 
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Egg;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Fireball;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -19,6 +25,7 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityInteractEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.entity.ProjectileLaunchEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemDamageEvent;
@@ -26,6 +33,9 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerPickupItemEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitRunnable;
 import ru.bedwars.arena.Arena;
 import ru.bedwars.arena.ArenaManager;
 import ru.bedwars.arena.ArenaState;
@@ -34,6 +44,8 @@ import ru.bedwars.config.ConfigManager;
 import ru.bedwars.dev.DevModeManager;
 import ru.bedwars.game.GameManager;
 import ru.bedwars.game.Messages;
+import ru.bedwars.gui.ShopMenu;
+import ru.bedwars.kit.KitType;
 import ru.bedwars.util.ItemUtil;
 
 import java.util.Iterator;
@@ -45,6 +57,7 @@ public class GameListener implements Listener {
     private static final long LAST_HIT_WINDOW_MS = 10_000L;
     private static final long TELEPORT_FALL_GRACE_MS = 1_200L;
 
+    private final Plugin plugin;
     private final ArenaManager arenaManager;
     private final GameManager gameManager;
     private final ConfigManager configManager;
@@ -53,8 +66,9 @@ public class GameListener implements Listener {
     private final Map<UUID, UUID> lastDamager = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastDamagerMs = new ConcurrentHashMap<>();
 
-    public GameListener(ArenaManager arenaManager, GameManager gameManager,
+    public GameListener(Plugin plugin, ArenaManager arenaManager, GameManager gameManager,
                         ConfigManager configManager, DevModeManager devModeManager) {
+        this.plugin = plugin;
         this.arenaManager = arenaManager;
         this.gameManager = gameManager;
         this.configManager = configManager;
@@ -152,6 +166,15 @@ public class GameListener implements Listener {
             }
         }
 
+        if (event.getBlockPlaced().getType() == Material.TNT) {
+            Location tntLoc = loc.clone().add(0.5, 0.0, 0.5);
+            event.getBlockPlaced().setType(Material.AIR);
+            TNTPrimed tnt = (TNTPrimed) tntLoc.getWorld().spawnEntity(tntLoc, EntityType.PRIMED_TNT);
+            tnt.setFuseTicks(50);
+            tntLoc.getWorld().playSound(tntLoc, Sound.FUSE, 1.0f, 1.0f);
+            return;
+        }
+
         arena.getPlacedBlocks().add(loc);
     }
 
@@ -167,6 +190,11 @@ public class GameListener implements Listener {
             Iterator<Block> it = event.blockList().iterator();
             while (it.hasNext()) {
                 Block b = it.next();
+                Material t = b.getType();
+                if (t == Material.STAINED_GLASS || t == Material.GLASS || t == Material.OBSIDIAN) {
+                    it.remove();
+                    continue;
+                }
                 if (!arena.getPlacedBlocks().remove(b.getLocation())) {
                     it.remove();
                 }
@@ -174,6 +202,147 @@ public class GameListener implements Listener {
             return;
         }
         event.blockList().clear();
+    }
+
+    @EventHandler
+    public void onSpecialItemUse(PlayerInteractEvent event) {
+        Action action = event.getAction();
+        if (action != Action.RIGHT_CLICK_AIR && action != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+        Player player = event.getPlayer();
+        Arena arena = arenaManager.getPlayerArena(player.getUniqueId());
+        if (arena == null || arena.getState() != ArenaState.INGAME || arena.isGhost(player.getUniqueId())) {
+            return;
+        }
+        ItemStack item = event.getItem();
+        if (item == null || item.getType() == Material.AIR) {
+            return;
+        }
+
+        if (item.getType() == Material.FIREBALL) {
+            event.setCancelled(true);
+            consumeOneFromHand(player);
+            Fireball fb = player.launchProjectile(Fireball.class);
+            fb.setIsIncendiary(false);
+            fb.setYield(2.0f);
+            fb.setVelocity(player.getLocation().getDirection().multiply(1.4));
+            player.playSound(player.getLocation(), Sound.GHAST_FIREBALL, 0.8f, 1.0f);
+            return;
+        }
+
+        if (!item.hasItemMeta() || !item.getItemMeta().hasDisplayName()) {
+            return;
+        }
+        String name = item.getItemMeta().getDisplayName();
+
+        if (item.getType() == Material.NETHER_STAR && KitType.TELEPORT_ITEM_NAME.equals(name)) {
+            event.setCancelled(true);
+            TeamColor team = arena.getPlayerTeam(player.getUniqueId());
+            Location spawn = team != null ? arena.getTeamSpawn(team) : null;
+            if (spawn == null) {
+                return;
+            }
+            consumeOneFromHand(player);
+            GameManager.safeTeleport(player, spawn);
+            player.playSound(spawn, Sound.ENDERMAN_TELEPORT, 1.0f, 1.0f);
+            player.sendMessage("§bТелепортёр: §aВы переместились на свою базу!");
+            return;
+        }
+
+        if (item.getType() == Material.POTION && KitType.HEAL_ITEM_NAME.equals(name)) {
+            event.setCancelled(true);
+            consumeOneFromHand(player);
+            TeamColor myTeam = arena.getPlayerTeam(player.getUniqueId());
+            for (UUID memberUuid : arena.getPlayers()) {
+                if (!arena.isAlivePlayer(memberUuid) || arena.isGhost(memberUuid)) {
+                    continue;
+                }
+                if (myTeam != null && myTeam == arena.getPlayerTeam(memberUuid)) {
+                    Player mate = Bukkit.getPlayer(memberUuid);
+                    if (mate != null && mate.isOnline()) {
+                        mate.setHealth(mate.getMaxHealth());
+                        mate.playSound(mate.getLocation(), Sound.ORB_PICKUP, 1.0f, 1.2f);
+                        mate.sendMessage("§dМедик: §aВаше здоровье восстановлено игроком §f" + player.getName() + "§a!");
+                    }
+                }
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onProjectileLaunch(ProjectileLaunchEvent event) {
+        if (!(event.getEntity() instanceof Egg) || !(event.getEntity().getShooter() instanceof Player)) {
+            return;
+        }
+        Player shooter = (Player) event.getEntity().getShooter();
+        ItemStack hand = shooter.getItemInHand();
+        if (hand == null || !hand.hasItemMeta() || !ShopMenu.BRIDGE_EGG_NAME.equals(hand.getItemMeta().getDisplayName())) {
+            return;
+        }
+        Arena arena = arenaManager.getPlayerArena(shooter.getUniqueId());
+        if (arena == null || arena.getState() != ArenaState.INGAME || arena.isGhost(shooter.getUniqueId())) {
+            return;
+        }
+        TeamColor team = arena.getPlayerTeam(shooter.getUniqueId());
+        short woolData = team != null ? team.getWoolData() : (short) 0;
+        Egg egg = (Egg) event.getEntity();
+
+        new BukkitRunnable() {
+            int ticks = 0;
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public void run() {
+                if (egg.isDead() || !egg.isValid() || ticks >= 30 || arena.getState() != ArenaState.INGAME) {
+                    cancel();
+                    return;
+                }
+                ticks++;
+                if (ticks < 2) {
+                    return;
+                }
+                Location below = egg.getLocation().clone().add(0.0, -2.0, 0.0);
+                Block b = below.getBlock();
+                if (b.getType() == Material.AIR && !isProtectedArea(arena, b.getLocation())) {
+                    b.setTypeIdAndData(Material.WOOL.getId(), (byte) woolData, false);
+                    arena.getPlacedBlocks().add(b.getLocation());
+                }
+            }
+        }.runTaskTimer(plugin, 1L, 1L);
+    }
+
+    private void consumeOneFromHand(Player player) {
+        ItemStack hand = player.getItemInHand();
+        if (hand == null) {
+            return;
+        }
+        if (hand.getAmount() <= 1) {
+            player.setItemInHand(null);
+        } else {
+            hand.setAmount(hand.getAmount() - 1);
+            player.setItemInHand(hand);
+        }
+        player.updateInventory();
+    }
+
+    private boolean isProtectedArea(Arena arena, Location loc) {
+        for (Location spawner : arena.getSpawners()) {
+            if (isNear(loc, spawner, 2.0)) {
+                return true;
+            }
+        }
+        for (TeamColor color : arena.getTeamColors()) {
+            Location spawn = arena.getTeamSpawn(color);
+            if (spawn != null && isNear(loc, spawn, 2.0)) {
+                return true;
+            }
+            Location bed = arena.getTeamBed(color);
+            if (bed != null && isNear(loc, bed, 1.5)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
